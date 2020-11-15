@@ -9,6 +9,8 @@ import os, sys
 import json, csv
 import pandas as pd 
 import yfinance as yf
+import argparse
+
 
 def GetSP500Companies(direc, name):
     # Retrieves a list of the current S&P 500 companies
@@ -86,7 +88,7 @@ def GetRelevantIntrinsicValueData(direc, symbol, safety_margin, rate_of_return, 
     eps = data["trailingEps"]
     future_eps = data["forwardEps"]
     gr = CalculateYearlyGrowthRate(eps, future_eps)
-    current_price = ((data["dayHigh"]) + (data["dayLow"]))/2
+    current_price = GetLastStockPrice(symbol.upper())
     intrinsic_value = CalculateIntrinsicValue(eps, gr, rate_of_return, safety_margin, pe_ratio, timeframe)
     output = {
         "symbol": symbol,
@@ -232,6 +234,7 @@ def ConsolidateInformation(intrinsic_values, dividend_values, output_csv):
                 break
         details = {
             "name": name,
+            "price": GetLastStockPrice(name.upper()),
             "EPS": value["EPS"],
             "PE": value["PE"],
             "dividend_rate": value["dividend_rate"],
@@ -244,11 +247,22 @@ def ConsolidateInformation(intrinsic_values, dividend_values, output_csv):
     csv_file = WriteCSV(output_csv, new_information)
     return new_information
 
-home = "/home/ronhaber/Documents/Stock_Docs/"
+def GetLastStockPrice(symbol):
+    ticker_yahoo = yf.Ticker(symbol)
+    data = ticker_yahoo.history()
+    last_quote = (data.tail(1)['Close'].iloc[0])
+    return last_quote
+
+parser = argparse.ArgumentParser(description="Get relevant stock info.")
+parser.add_argument("-d", "--home", type=str, required=True, help="The directory for artifacts")
+args = parser.parse_args()
+direc = str(args.home)
+
+home = direc + "Stock_Docs/"
 stock_dir = home + "Stock_Data/"
-dividend_csv = "/home/ronhaber/Documents/Stock_Docs/dividend_info.csv"
-price_csv = "/home/ronhaber/Documents/Stock_Docs/intrinsic_values.csv"
-output_csv = "/home/ronhaber/Documents/Stock_Docs/output_info.csv"
+dividend_csv = direc + "Stock_Docs/dividend_info.csv"
+price_csv = direc + "Stock_Docs/intrinsic_values.csv"
+output_csv = direc + "Stock_Docs/output_info.csv"
 company_csv = home + "SP500_Companies.csv"
 if(CheckIfFileExits(price_csv)):
     os.remove(price_csv)
