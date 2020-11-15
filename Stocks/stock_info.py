@@ -88,7 +88,7 @@ def GetRelevantIntrinsicValueData(direc, symbol, safety_margin, rate_of_return, 
         pe_ratio = t_pe_ratio
     eps = data["trailingEps"]
     future_eps = data["forwardEps"]
-    gr = CalculateYearlyGrowthRate(eps, future_eps)
+    gr = lsa.Get5YearGrowthRate(symbol)
     current_price = lsa.GetLiveStockPrice(symbol)
     intrinsic_value = CalculateIntrinsicValue(eps, gr, rate_of_return, safety_margin, pe_ratio, timeframe)
     output = {
@@ -105,10 +105,6 @@ def GetRelevantIntrinsicValueData(direc, symbol, safety_margin, rate_of_return, 
         output["output"] = 0 # Do Nothing
     return output
 
-def CalculateYearlyGrowthRate(current, future):
-    amount = future/current
-    return (1.0 - amount)
-
 def WriteStockInfoToJson(direc, symbol, info):
     json_file = direc + symbol + "_info.json"
     with open(json_file, "w") as new_file:
@@ -117,10 +113,10 @@ def WriteStockInfoToJson(direc, symbol, info):
 
 def CalculateIntrinsicValue(eps, gr, min_rr, safety_margin, pe_ratio, timeframe):
     # timeframe is time in years (to be changed later)
-    if((200*gr) < pe_ratio):
-        pe_ratio = 200*gr
+    if((2*gr) < pe_ratio):
+        pe_ratio = 2*gr
     for i in range(1, timeframe):
-        eps = eps * (1+gr)
+        eps = eps * (1+(gr/100.00))
     value = eps * pe_ratio
     for i in range(1, timeframe):
         value = value/(1+min_rr)
@@ -179,17 +175,9 @@ def GetValueableStocks(intrinsic_csv):
             output.append(details)
     return output
 
-def GetCompanyNames(company_csv):
-    names = []
-    with open(company_csv, "r") as company_file:
-         stock_file = csv.DictReader(company_file)
-         for row in stock_file:
-             names.append(row["Symbol"])
-    return names
-
 def GetDividendInformation(info_direc, company_csv, dividend_csv):
     dividend_info = []
-    names = GetCompanyNames(company_csv)
+    names = RetrieveCompanySymbols(company_csv)
     for name in names:
         json_direc = info_direc + "Stock_Data/" + name + "/" + name + "_info.json"
         try:
@@ -204,7 +192,7 @@ def GetDividendInformation(info_direc, company_csv, dividend_csv):
                 "PE": data["trailingPE"],
                 "dividend_rate": data["dividendRate"],
                 "dividend_yield": data["dividendYield"],
-                "earning_dividend_ratio": ((float(data["trailingEps"]) - float(data["dividendRate"]))/float(data["trailingEps"])) * 100
+                "earning_dividend_ratio": (float(data["dividendYield"])/float(data["trailingEps"])) * 100
             }
         except:
             continue

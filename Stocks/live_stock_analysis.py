@@ -26,3 +26,23 @@ def GetDetailedQuote(symbol):
     except:
         return ""
     return quote_details
+
+def GetAnalystInfo(symbol):
+    ticker = symbol.lower()
+    try:
+        analysis = si.get_analysts_info(ticker)
+    except:
+        return ""
+    return analysis
+
+def Get5YearGrowthRate(symbol):
+    ticker = symbol.lower() # used for data request
+    name = ticker.upper() # used for parsing relevant data
+    analysis = GetAnalystInfo(ticker)
+    if(analysis == ""):
+        return ""
+    try:
+        growth = float(analysis["Growth Estimates"][name][4].split("%")[0])
+    except KeyError:
+        return 0.0
+    return growth
