@@ -254,6 +254,6 @@ if(CheckIfFileExits(price_csv)):
 # company_csv = GetSP500Companies(home, "SP500_Companies")
 # ConfigureHistoricalData(stock_dir, company_csv)
 # ConsolidatePrices(stock_dir, company_csv, price_csv, 0.50, 0.30, 5)
-intrinsic_values = GetFurtherValuation(stock_dir, company_csv, price_csv, 0.50, 0.15, 5)
+intrinsic_values = GetFurtherValuation(stock_dir, company_csv, price_csv, 0.90, 0.10, 5)
 dividend_info, dividend_csv = GetDividendInformation(home, company_csv, dividend_csv)
 final_info = ConsolidateInformation(intrinsic_values, dividend_info, output_csv)
