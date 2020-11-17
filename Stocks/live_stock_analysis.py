@@ -46,3 +46,18 @@ def Get5YearGrowthRate(symbol):
     except KeyError:
         return 0.0
     return growth
+
+def GetStatistics(symbol):
+    ticker = symbol.lower()
+    val = si.get_stats_valuation(symbol)
+    return val
+
+def GetAccountingSheet(symbol):
+    ticker = symbol.lower()
+    financials = si.get_financials(symbol)
+    return financials
+
+# name = "MMM"
+# print(GetStatistics(name))
+# print("")
+# print(GetAccountingSheet(name))
