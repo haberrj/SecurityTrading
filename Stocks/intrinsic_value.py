@@ -236,24 +236,3 @@ def ConsolidateInformation(intrinsic_values, dividend_values, output_csv):
         new_information.append(details)
     csv_file = WriteCSV(output_csv, new_information)
     return new_information
-
-
-parser = argparse.ArgumentParser(description="Get relevant stock info.")
-parser.add_argument("-d", "--home", type=str, required=True, help="The directory for artifacts")
-args = parser.parse_args()
-direc = str(args.home)
-
-home = direc + "Stock_Docs/"
-stock_dir = home + "Stock_Data/"
-dividend_csv = direc + "Stock_Docs/dividend_info.csv"
-price_csv = direc + "Stock_Docs/intrinsic_values.csv"
-output_csv = direc + "Stock_Docs/output_info.csv"
-company_csv = home + "SP500_Companies.csv"
-if(CheckIfFileExits(price_csv)):
-    os.remove(price_csv)
-# company_csv = GetSP500Companies(home, "SP500_Companies")
-# ConfigureHistoricalData(stock_dir, company_csv)
-# ConsolidatePrices(stock_dir, company_csv, price_csv, 0.50, 0.30, 5)
-intrinsic_values = GetFurtherValuation(stock_dir, company_csv, price_csv, 0.90, 0.10, 5)
-dividend_info, dividend_csv = GetDividendInformation(home, company_csv, dividend_csv)
-final_info = ConsolidateInformation(intrinsic_values, dividend_info, output_csv)
