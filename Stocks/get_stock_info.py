@@ -15,7 +15,7 @@ parser = argparse.ArgumentParser(description="Find the ideal thresholds for any 
 parser.add_argument("-c", "--country", type=str, required=True, help="The country which data will be pulled from")
 
 args = parser.parse_args()
-country = str(args.country)
+country = str(args.country).upper()
 
 def GetCompanySymbols(company_csv):
     df = pd.read_csv(company_csv)
@@ -46,10 +46,11 @@ def ConfigureHistoricalData(direc, company_csv):
         try:
             symbol_info = GetCurrentSymbolInfo(symbol)
             new_direc = CreateDirectoryForSymbol(direc, symbol)
-            price_csv = GetHistoricalData(new_direc, symbol)
+            # price_csv = GetHistoricalData(new_direc, symbol)
+            # Will get Historical data for desired stocks
             info_json = WriteStockInfoToJson(new_direc, symbol, symbol_info)
         except Exception as e:
-            print(e)
+            # print(e)
             i += 1
             continue
         i += 1
@@ -96,9 +97,7 @@ def AppendForeignStockNames(company_csv, suffix):
             continue
         else:
             df.iloc[i]["Symbol"] = str(df.iloc[i]["Symbol"]) + new_suffix
-    # df["Symbol"] = df["Symbol"].astype(str) + new_suffix
     df.to_csv(company_csv)
-    print(df)
     return company_csv
 
 
@@ -107,7 +106,7 @@ if __name__ == "__main__":
     if(country == "USA"):
         company_csv = direc + "nasdaq_companies.csv"
         useable_direc = direc + "American_Stock_Data/"
-    elif(country == "Canada"):
+    elif(country == "CANADA"):
         company_csv = direc + "tsx_companies.csv"
         useable_direc = direc + "Canadian_Stock_Data/"
         suffix = "TO"
@@ -115,10 +114,12 @@ if __name__ == "__main__":
     elif(country == "UK"):
         company_csv = direc + "ftse350_companies.csv"
         useable_direc = direc + "British_Stock_Data/"
-        suffix = "LE"
-    elif(country == "Germany"):
+        suffix = "L"
+        AppendForeignStockNames(company_csv, suffix)
+    elif(country == "GERMANY"):
         company_csv = direc + "german_companies.csv"
         useable_direc = direc + "German_Stock_Data/"
         suffix = "DE"
+        AppendForeignStockNames(company_csv, suffix)
 
     ConfigureHistoricalData(useable_direc, company_csv)
