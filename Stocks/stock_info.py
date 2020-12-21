@@ -1,0 +1,109 @@
+#!/usr/bin/python3
+
+# Author: Ron Haber
+# Date 20.12.2020
+# This script will grab the companies chosen from individual industries and populate a csv
+
+import os, sys
+import json, csv
+import numpy as np
+import pandas as pd 
+import yfinance as yf
+import yahoo_fin.stock_info as si
+import argparse
+import urllib
+
+# parser = argparse.ArgumentParser(description="Find the ideal thresholds for any currency.")
+# parser.add_argument("-c", "--country", type=str, required=True, help="The country which data will be pulled from")
+
+# args = parser.parse_args()
+# country = str(args.country).upper()
+
+def GetSP500Companies():
+    company_list = si.tickers_sp500()
+    return company_list
+
+def GetNasdaqCompanies():
+    company_list = si.tickers_nasdaq()
+    return company_list
+
+def GetDOWCompanies():
+    company_list = si.tickers_dow()
+    return company_list
+
+def GetOtherCompanies():
+    company_list = si.tickers_other()
+    return company_list
+
+def MergeLists(sp500, nasdaq, dow, other):
+    first_merge = sorted(np.unique(sp500 + nasdaq))
+    second_merge = sorted(np.unique(first_merge + dow))
+    final_merge = sorted(np.unique(second_merge + other))
+    return final_merge
+
+def GetStatistics(symbol_direc, symbol):
+    # this is a pd dataframe
+    stats = si.get_stats(symbol)
+    json_name = symbol_direc + symbol + '_stats.json'
+    stats.to_json(json_name)
+    return stats
+
+def GetQuoteTableInfo(symbol_direc, symbol):
+    quote_table = si.get_quote_table(symbol)
+    json_name = symbol_direc + symbol + '_quote_table.json'
+    with open(json_name, 'w') as new_json:
+        json.dump(quote_table, new_json)
+    return quote_table
+
+def CreateDirectoryForSymbol(direc, symbol):
+    # direc is base direc for where the folder should be made
+    new_direc = direc + symbol
+    if(os.path.isdir(new_direc)):
+        return new_direc + '/'
+    else:
+        os.mkdir(new_direc)
+    return new_direc + '/'
+
+def GetAllInfo(direc):
+    sp500 = GetSP500Companies()
+    dow = GetDOWCompanies()
+    nasdaq = GetNasdaqCompanies()
+    other = GetOtherCompanies()
+    companies = MergeLists(sp500, nasdaq, dow, other)
+    i = 0.0
+    size = len(companies)
+    sub_direc = direc + 'Stock_Data/'
+    names = []
+    for company in companies:
+        try:
+            symbol_direc = CreateDirectoryForSymbol(sub_direc, company)
+            GetStatistics(symbol_direc, company)
+            GetQuoteTableInfo(symbol_direc, company)
+            names.append(company)
+        except urllib.error.HTTPError:
+            # do nothing
+            j = 0
+        except ValueError:
+            # do nothing
+            j = 0
+        i += 1.0
+        UpdateProgress(i/float(size))
+    return names
+
+def UpdateProgress(progress):
+    bar_length = 25
+    status = ""
+    if progress < 0:
+        progress = 0
+        status = "Halt...\r\n"
+    if progress >= 1:
+        progress = 1
+        status = "Done...\r\n"
+    block = int(round(bar_length*progress))
+    text = "\rPercent Complete: [{0}] {1}% {2}".format( "#"*block + "-"*(bar_length-block), progress*100, status)
+    sys.stdout.write(text)
+    sys.stdout.flush()
+
+if __name__ == "__main__":
+    direc = '/home/ronhaber/Documents/Stock_Docs/'
+    print(GetAllInfo(direc))
