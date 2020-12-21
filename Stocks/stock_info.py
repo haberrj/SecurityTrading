@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 
 # Author: Ron Haber
-# Date 20.12.2020
+# Date 21.12.2020
 # This script will grab the companies chosen from individual industries and populate a csv
 
 import os, sys
@@ -80,10 +80,7 @@ def GetAllInfo(direc):
             GetStatistics(symbol_direc, company)
             GetQuoteTableInfo(symbol_direc, company)
             names.append(company)
-        except urllib.error.HTTPError:
-            # do nothing
-            j = 0
-        except ValueError:
+        except:
             # do nothing
             j = 0
         i += 1.0
@@ -104,6 +101,26 @@ def UpdateProgress(progress):
     sys.stdout.write(text)
     sys.stdout.flush()
 
-if __name__ == "__main__":
-    direc = '/home/ronhaber/Documents/Stock_Docs/'
-    print(GetAllInfo(direc))
+def WriteCompaniesToCSV(direc, companies):
+    csv_file = direc + 'companies.csv'
+    with open(csv_file, 'w') as new_csv:
+        writer =csv.writer(new_csv)
+        writer = writerows(companies)
+    return csv_file
+
+def Get5YearGrowthRate(symbol):
+    ticker = symbol.lower() # used for data request
+    name = ticker.upper() # used for parsing relevant data
+    analysis = GetAnalystInfo(ticker)
+    if(analysis == ""):
+        return ""
+    try:
+        growth = float(analysis["Growth Estimates"][name][4].split("%")[0])
+    except KeyError:
+        return 0.0
+    return growth
+
+# if __name__ == "__main__":
+#     direc = '/home/ronhaber/Documents/Stock_Docs/'
+#     companies = GetAllInfo(direc)
+#     WriteCompaniesToCSV(companies)
