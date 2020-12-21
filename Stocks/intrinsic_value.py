@@ -10,63 +10,29 @@ import json, csv
 import pandas as pd 
 import yfinance as yf
 import argparse
-import live_stock_analysis as lsa
+import get_stock_info as gsi
+# import live_stock_analysis as lsa
 
+parser = argparse.ArgumentParser(description="Find the ideal thresholds for any currency.")
+parser.add_argument("-c", "--country", type=str, required=True, help="The country which data will be pulled from")
 
-def GetSP500Companies(direc, name):
-    # Retrieves a list of the current S&P 500 companies
-    sp_url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
-    sp = pd.read_html(sp_url, header=0)[0] # returns a list for each table
-    csv_name = direc + name + ".csv"
-    sp.to_csv(csv_name, index=False)
-    return csv_name
+args = parser.parse_args()
+country = str(args.country).upper()
 
-def RetrieveCompanySymbols(company_csv):
-    # Gets the symbols of the S&P 500 companies
-    df = pd.read_csv(company_csv)
-    companies = list(df["Symbol"])
-    return companies
-
-def GetSP500HistoricalData(direc, symbol):
-    # Gets the Historical 1 minute price list of a requested symbol
-    print("Getting Historical Prices for " + symbol + "...")
-    ticker = yf.Ticker(symbol)
-    price_data = ticker.history(period='7d', interval='1m', actions=True, auto_adjust=True)
-    price_csv_name = direc + symbol + "_Historical_Prices.csv"
-    price_data.to_csv(price_csv_name, index=False)
-    return price_csv_name
-
-def GetCurrentSymbolInfo(symbol):
-    ticker = yf.Ticker(symbol)
-    return ticker.info
-
-def ConfigureHistoricalData(direc, company_csv):
-    # This brings the different functions together to gather data 
-    # and the various calculations
-    companies = RetrieveCompanySymbols(company_csv)
-    print("Processing data...")
-    size = len(companies)
-    i = 0.0
-    for symbol in companies:
-        UpdateProgress(i/float(size))
-        try:
-            symbol_info = GetCurrentSymbolInfo(symbol)
-            new_direc = CreateDirectoryForSymbol(direc, symbol)
-            price_csv = GetSP500HistoricalData(new_direc, symbol)
-            info_json = WriteStockInfoToJson(new_direc, symbol, symbol_info)
-        except:
-            continue
-        i += 1
-    print("Data has been retrieved and processed!")
+# def RetrieveCompanySymbols(company_csv):
+#     # Gets the symbols of the S&P 500 companies
+#     df = pd.read_csv(company_csv)
+#     companies = list(df["Symbol"])
+#     return companies
 
 def GetFurtherValuation(direc, company_csv, output_csv, safety_margin, rate_of_return, timeframe):
-    companies = RetrieveCompanySymbols(company_csv)
+    companies = gsi.GetCompanySymbols(company_csv)
     print("Processing data...")
     size = len(companies)
     i = 0.0
     output = []
     for symbol in companies:
-        UpdateProgress(i/size)
+        gsi.UpdateProgress(i/size)
         i += 1
         try:
             data = GetRelevantIntrinsicValueData(direc, symbol, safety_margin, rate_of_return, timeframe)
@@ -105,11 +71,6 @@ def GetRelevantIntrinsicValueData(direc, symbol, safety_margin, rate_of_return, 
         output["output"] = 0 # Do Nothing
     return output
 
-def WriteStockInfoToJson(direc, symbol, info):
-    json_file = direc + symbol + "_info.json"
-    with open(json_file, "w") as new_file:
-        json.dump(info, new_file, indent=4, sort_keys=True)
-    return json_file
 
 def CalculateIntrinsicValue(eps, gr, min_rr, safety_margin, pe_ratio, timeframe):
     # timeframe is time in years (to be changed later)
@@ -122,29 +83,6 @@ def CalculateIntrinsicValue(eps, gr, min_rr, safety_margin, pe_ratio, timeframe)
         value = value/(1+min_rr)
     final_price = value * safety_margin
     return final_price
-
-def CreateDirectoryForSymbol(direc, symbol):
-    # direc is base direc for where the folder should be made
-    new_direc = direc + symbol
-    if(os.path.isdir(new_direc)):
-        return new_direc + '/'
-    else:
-        os.mkdir(new_direc)
-    return new_direc + '/'
-
-def UpdateProgress(progress):
-    bar_length = 25
-    status = ""
-    if progress < 0:
-        progress = 0
-        status = "Halt...\r\n"
-    if progress >= 1:
-        progress = 1
-        status = "Done...\r\n"
-    block = int(round(bar_length*progress))
-    text = "\rPercent Complete: [{0}] {1}% {2}".format( "#"*block + "-"*(bar_length-block), progress*100, status)
-    sys.stdout.write(text)
-    sys.stdout.flush()
 
 def AppendPriceCSV(csv_file, details):
     keys = list(details.keys())
@@ -177,9 +115,9 @@ def GetValueableStocks(intrinsic_csv):
 
 def GetDividendInformation(info_direc, company_csv, dividend_csv):
     dividend_info = []
-    names = RetrieveCompanySymbols(company_csv)
+    names = gsi.GetCompanySymbols(company_csv)
     for name in names:
-        json_direc = info_direc + "Stock_Data/" + name + "/" + name + "_info.json"
+        json_direc = info_direc + name + "/" + name + "_info.json"
         try:
             with open(json_direc, "r") as json_file:
                 data = json.load(json_file)
@@ -194,8 +132,17 @@ def GetDividendInformation(info_direc, company_csv, dividend_csv):
                 "dividend_yield": data["dividendYield"],
                 "earning_dividend_ratio": (float(data["dividendYield"])/float(data["trailingEps"])) * 100
             }
-        except:
+        except KeyError:
             continue
+        except:
+            details = {
+                "name": name,
+                "EPS": data["trailingEps"],
+                "PE": data["trailingPE"],
+                "dividend_rate": data["dividendRate"],
+                "dividend_yield": data["dividendYield"],
+                "earning_dividend_ratio": ""
+            }
         dividend_info.append(details)
     csv_file = WriteCSV(dividend_csv, dividend_info)
     return dividend_info, csv_file
@@ -225,14 +172,42 @@ def ConsolidateInformation(intrinsic_values, dividend_values, output_csv):
         details = {
             "name": name,
             "price": current_price,
-            "EPS": value["EPS"],
-            "PE": value["PE"],
+            'currency': value['currency'],
+            "intrinsic_value": holder,
+            "intrinsic_worth": output,
             "dividend_rate": value["dividend_rate"],
             "dividend_yield": value["dividend_yield"],
             "earning_dividend_ratio": value["earning_dividend_ratio"],
-            "intrinsic_value": holder,
-            "intrinsic_worth": output
+            "market_cap": value['marketCap'],
+            "EPS": value["EPS"],
+            "PE": value["PE"],
+            'peg': value['pegRatio'],
+            'ebitda': value['enterpriseToEbitda'],
+            'profit_margins': value['profitMargins'],
+            'net_income': value['netIncomeToCommon']            
+
         }
         new_information.append(details)
     csv_file = WriteCSV(output_csv, new_information)
     return new_information
+
+if __name__ == "__main__":
+    direc = '/home/ronhaber/Documents/Stock_Docs/'
+    if(country == "USA"):
+        company_csv = direc + "nasdaq_companies.csv"
+        useable_direc = direc + "American_Stock_Data/"
+    elif(country == "CANADA"):
+        company_csv = direc + "tsx_companies.csv"
+        useable_direc = direc + "Canadian_Stock_Data/"
+    elif(country == "UK"):
+        company_csv = direc + "ftse350_companies.csv"
+        useable_direc = direc + "British_Stock_Data/"
+    elif(country == "GERMANY"):
+        company_csv = direc + "german_companies.csv"
+        useable_direc = direc + "German_Stock_Data/"
+    intrinsic_csv = direc + 'intrinsic_values.csv'
+    dividend_csv = direc + 'dividend_info.csv'
+    intrinsic_values = GetFurtherValuation(useable_direc, company_csv, intrinsic_csv, 0.95, 0.12, 5)
+    dividend_info, dividend_csv = GetDividendInformation(useable_direc, company_csv, dividend_csv)
+    output_doc = direc + 'analysis_doc.csv'
+    final_info = ConsolidateInformation(intrinsic_values, dividend_info, output_doc)

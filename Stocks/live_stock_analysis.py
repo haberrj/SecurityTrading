@@ -8,7 +8,7 @@ import os, sys
 import time
 import json, csv
 import yfinance as yf
-from yahoo_fin
+import yahoo_fin.stock_info as si
 # Will need to look further into this library for the purposes of getting relevant live data
 
 def GetLiveStockPrice(symbol):
