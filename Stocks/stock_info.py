@@ -59,7 +59,7 @@ def CreateDirectoryForSymbol(direc, symbol):
     # direc is base direc for where the folder should be made
     new_direc = direc + symbol
     if(os.path.isdir(new_direc)):
-        return new_direc + '/'
+        return False # Temporary for the purposes of pausing the script
     else:
         os.mkdir(new_direc)
     return new_direc + '/'
@@ -77,6 +77,9 @@ def GetAllInfo(direc):
     for company in companies:
         try:
             symbol_direc = CreateDirectoryForSymbol(sub_direc, company)
+            if(symbol_direc == False):
+                names.append(company) # This will allow me to exit out if I can't run the script in one shot
+                continue
             GetStatistics(symbol_direc, company)
             GetQuoteTableInfo(symbol_direc, company)
             names.append(company)
