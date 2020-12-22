@@ -79,6 +79,7 @@ def GetAllInfo(direc):
             symbol_direc = CreateDirectoryForSymbol(sub_direc, company)
             if(symbol_direc == False):
                 names.append(company) # This will allow me to exit out if I can't run the script in one shot
+                i += 1.0
                 continue
             GetStatistics(symbol_direc, company)
             GetQuoteTableInfo(symbol_direc, company)
@@ -106,9 +107,13 @@ def UpdateProgress(progress):
 
 def WriteCompaniesToCSV(direc, companies):
     csv_file = direc + 'companies.csv'
-    with open(csv_file, 'w') as new_csv:
-        writer =csv.writer(new_csv)
-        writer = writerows(companies)
+    # with open(csv_file, 'w') as new_csv:
+    #     writer = csv.writer(new_csv)
+    #     for item in companies:
+    #         writer.writerow(item)
+    #     # writer.writerows(companies)
+    data = pd.DataFrame(companies)
+    data.to_csv(csv_file, index=False)
     return csv_file
 
 def Get5YearGrowthRate(symbol):
@@ -122,8 +127,9 @@ def Get5YearGrowthRate(symbol):
     except KeyError:
         return 0.0
     return growth
-
-# if __name__ == "__main__":
-#     direc = '/home/ronhaber/Documents/Stock_Docs/'
-#     companies = GetAllInfo(direc)
-#     WriteCompaniesToCSV(companies)
+# 
+if __name__ == "__main__":
+    direc = '/home/ronhaber/Documents/Stock_Docs/'
+    companies = GetAllInfo(direc)
+    print(companies)
+    WriteCompaniesToCSV(direc, companies)
