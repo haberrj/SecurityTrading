@@ -9,7 +9,7 @@ import json, csv
 import numpy as np, pandas as pd 
 import yahoo_fin.stock_info as si
 import argparse, urllib
-# import stock_info as sinfo 
+import stock_info as sinfo 
 import intrinsic_value as iv
 
 parser = argparse.ArgumentParser(description="Find the ideal thresholds for any currency.")
@@ -21,9 +21,13 @@ direc = str(args.directory)
 get_companies = int(args.getcompanies)
 
 def GetCompanies(company_csv):
-    with open(company_csv, 'r') as company:
-        reader = csv.reader(company)
-        companies = list(reader)
+    # with open(company_csv, 'r') as company:
+    #     reader = csv.reader(company)
+    #     companies = list(reader)
+    #     print(type(companies))
+    df = pd.read_csv(company_csv)
+    companies = list(df["Symbol"])
+    # print(companies)
     return companies
 
 def GetImportantData(stock_direc, symbol, intrinsic_data):
@@ -36,50 +40,72 @@ def GetImportantData(stock_direc, symbol, intrinsic_data):
         stat_data = json.load(json2)
     details = {
         'symbol': symbol,
-        'price': quote_data['Quote Price']
+        'price': quote_data['Quote Price'],
         'intrinsic_value': intrinsic_data["intrinsic_price"],
-        'instrinsic_worth': intrinsic_data['output'],
-        'market_cap': quote_data['Market Cap']
+        'intrinsic_worth': intrinsic_data['output'],
+        'market_cap': quote_data['Market Cap'],
         'pe': quote_data['PE Ratio (TTM)'],
         'eps': quote_data['EPS (TTM)'],
         'peg': '',
-        'dividend': stats['Value']["18"],
-        'dividend_yield' : stats['Value']['19'],
-        'ratio': stats['Value']['46'],
-        'revenue': stats['Value']['34'],
-        'revenue_per_share': stats['Value']['35'],
-        'profit_margin': stats['Value']['30'],
-        'profit': stats['Value']['37'],
-        'ebitda': stats['Value']['38'],
-        'net_income': stats['Value']['39'],
-        'cash': stats['Value']['42'],
-        'cash_per_share': stats['Value']['43'],
-        'operating_cash_flow': stats['Value']['48'],
-        'free_cash_flow': stats['Value']['49']
+        'dividend': stat_data['Value']['18'],
+        'dividend_yield' : stat_data['Value']['19'],
+        'ratio': stat_data['Value']['46'],
+        'revenue': stat_data['Value']['34'],
+        'revenue_per_share': stat_data['Value']['35'],
+        'profit_margin': stat_data['Value']['30'],
+        'profit': stat_data['Value']['37'],
+        'ebitda': stat_data['Value']['38'],
+        'net_income': stat_data['Value']['39'],
+        'cash': stat_data['Value']['42'],
+        'cash_per_share': stat_data['Value']['43'],
+        'operating_cash_flow': stat_data['Value']['48'],
+        'free_cash_flow': stat_data['Value']['49']
     }
     return details
 
 def WriteCSV(csv_file, list_dicts):
     if(CheckIfFileExits(csv_file)):
-        os.remove(csv_file)
-    keys = list_dicts[0].keys()
-    with open(csv_file, 'w') as new_csv:
-        writer = csv.DictWriter(new_csv, keys)
-        writer.writeheader()
-        writer.writerows(list_dicts)
+        with open(csv_file, 'a') as old_csv:
+            writer = csv.writer(old_csv)
+            writer.writerow([list_dicts['symbol'], list_dicts['price'], list_dicts['intrinsic_value'], list_dicts['intrinsic_worth'], list_dicts['market_cap'],
+                            list_dicts['pe'], list_dicts['eps'], list_dicts['peg'], list_dicts['dividend'], list_dicts['dividend_yield'], list_dicts['ratio'],
+                            list_dicts['revenue'], list_dicts['revenue_per_share'], list_dicts['profit_margin'], list_dicts['ebitda'], list_dicts['net_income'],
+                            list_dicts['cash'], list_dicts['cash'], list_dicts['cash_per_share'], list_dicts['operating_cash_flow'], list_dicts['free_cash_flow']])
+    else:
+        keys = list_dicts.keys()
+        with open(csv_file, 'w') as new_csv:
+            writer = csv.DictWriter(new_csv, keys)
+            writer.writeheader()
+            writer.writerow(list_dicts)
     return csv_file
 
 def CheckIfFileExits(filename):
     return os.path.isfile(filename)
 
 def AnalyzeStocks(direc, company_csv):
-    stock_direc = direc + 'Stock_Data'
+    stock_direc = direc + 'Stock_Data/'
     csv_output = direc + 'analysis.csv'
     companies = GetCompanies(company_csv)
+    if(CheckIfFileExits(csv_output)):
+        os.remove(csv_output)
+    size = float(len(companies))
+    i = 0.0
     print("Processing data...")
     for symbol in companies: 
-        intrinsic_data = iv.GetRelevantIntrinsicValueData(stock_direc, symbol, 0.95, 0.10, 5) #95% safetey and 10% rate of return
-        important_data = GetImportantData(stock_direc, symbol)
+        i += 1
+        sinfo.UpdateProgress(i/size)
+        try:
+            # print(symbol)
+            intrinsic_data = iv.GetRelevantIntrinsicValueData(stock_direc, symbol, 0.95, 0.10, 5) #95% safety and 10% rate of return
+            important_data = GetImportantData(stock_direc, symbol, intrinsic_data)
+        except KeyError:
+            continue
+        except ValueError:
+            continue
+        except FileNotFoundError:
+            continue
+        except AttributeError:
+            continue
         WriteCSV(csv_output, important_data)
     return csv_output
 

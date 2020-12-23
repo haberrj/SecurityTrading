@@ -27,10 +27,11 @@ def GetRelevantIntrinsicValueData(direc, symbol, safety_margin, rate_of_return, 
     new_direc = direc + symbol + "/" + symbol + "_quote_table.json"
     with open(new_direc, "r") as json_file:
         data = json.load(json_file)
-    pe_ratio = data["PE Ratio (TTM)"]
-    eps = data["EPS (TTM)"]
-    gr = sinfo.Get5YearGrowthRate(symbol)
-    current_price = data["Quote Price"]
+    # print(data)
+    pe_ratio = float(data["PE Ratio (TTM)"])
+    eps = float(data["EPS (TTM)"])
+    gr = float(sinfo.Get5YearGrowthRate(symbol))
+    current_price = float(data["Quote Price"])
     intrinsic_value = CalculateIntrinsicValue(eps, gr, rate_of_return, safety_margin, pe_ratio, timeframe)
     output = {
         "symbol": symbol,

@@ -127,9 +127,17 @@ def Get5YearGrowthRate(symbol):
     except KeyError:
         return 0.0
     return growth
+
+def GetAnalystInfo(symbol):
+    ticker = symbol.lower()
+    try:
+        analysis = si.get_analysts_info(ticker)
+    except:
+        return ""
+    return analysis
 # 
-if __name__ == "__main__":
-    direc = '/home/ronhaber/Documents/Stock_Docs/'
-    companies = GetAllInfo(direc)
-    print(companies)
-    WriteCompaniesToCSV(direc, companies)
+# if __name__ == "__main__":
+#     direc = '/home/ronhaber/Documents/Stock_Docs/'
+#     companies = GetAllInfo(direc)
+#     print(companies)
+#     WriteCompaniesToCSV(direc, companies)
