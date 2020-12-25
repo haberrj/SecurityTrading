@@ -86,16 +86,21 @@ def AnalyzeStocks(direc, company_csv):
     stock_direc = direc + 'Stock_Data/'
     csv_output = direc + 'analysis.csv'
     companies = GetCompanies(company_csv)
+    written_values = []
     if(CheckIfFileExits(csv_output)):
-        os.remove(csv_output)
+        # use a pandas dataframe here to collect the already written values
+        df = pd.read_csv(csv_output)
+        written_values = list(df['symbol'])
     size = float(len(companies))
     i = 0.0
     print("Processing data...")
     for symbol in companies: 
         i += 1
         sinfo.UpdateProgress(i/size)
+        if(symbol in written_values):
+            # print(symbol + " already found")
+            continue
         try:
-            # print(symbol)
             intrinsic_data = iv.GetRelevantIntrinsicValueData(stock_direc, symbol, 0.95, 0.10, 5) #95% safety and 10% rate of return
             important_data = GetImportantData(stock_direc, symbol, intrinsic_data)
         except KeyError:
@@ -106,6 +111,7 @@ def AnalyzeStocks(direc, company_csv):
             continue
         except AttributeError:
             continue
+        # print(symbol)
         WriteCSV(csv_output, important_data)
     return csv_output
 
