@@ -88,10 +88,10 @@ def GetAllInfo(direc):
             # do nothing
             j = 0
         i += 1.0
-        UpdateProgress(i/float(size))
+        UpdateProgress(i/float(size), company)
     return names
 
-def UpdateProgress(progress):
+def UpdateProgress(progress, symbol):
     bar_length = 25
     status = ""
     if progress < 0:
@@ -101,7 +101,7 @@ def UpdateProgress(progress):
         progress = 1
         status = "Done...\r\n"
     block = int(round(bar_length*progress))
-    text = "\rPercent Complete: [{0}] {1}% {2}".format( "#"*block + "-"*(bar_length-block), progress*100, status)
+    text = "\rPercent Complete: [{0}] {1}% {2}".format( "#"*block + "-"*(bar_length-block), progress*100, symbol, " ",status)
     sys.stdout.write(text)
     sys.stdout.flush()
 

@@ -96,7 +96,7 @@ def AnalyzeStocks(direc, company_csv):
     print("Processing data...")
     for symbol in companies: 
         i += 1
-        sinfo.UpdateProgress(i/size)
+        sinfo.UpdateProgress(i/size, symbol)
         if(symbol in written_values):
             # print(symbol + " already found")
             continue
