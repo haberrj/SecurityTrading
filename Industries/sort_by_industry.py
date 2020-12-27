@@ -95,7 +95,7 @@ def CreateIndustryRelevantCSV(direc, info):
     written = []
     for row in info:
         keys = list(row.keys())
-        industry = row['industry']
+        industry = row['sector']
         output_csv = SortIntoIndustries(direc, industry, row, keys)
         written.append(output_csv)
     written.remove('')
@@ -108,5 +108,6 @@ if __name__ == "__main__":
     fixed = FillOutInfo(stock_info)
     output_csv = direc + 'round2_updated.csv'
     output = WriteNewCSV(fixed, output_csv)
+    # fixed = list(GetSortedInfo(output_csv))
     industries = CreateIndustryRelevantCSV(direc, fixed)
     print(industries)
