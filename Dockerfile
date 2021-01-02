@@ -2,8 +2,7 @@ FROM python:3
 
 LABEL maintainer="Ron Haber"
 
-RUN mkdir /Stock_Docs
-RUN mkdir /scripts
+RUN mkdir /Stock_Docs && mkdir /scripts
 
 ADD Stocks /scripts/
 ADD Industries /scripts/
