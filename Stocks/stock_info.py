@@ -86,7 +86,10 @@ def GetAllInfo(direc):
             #     continue
             GetStatistics(symbol_direc, company)
             GetQuoteTableInfo(symbol_direc, company)
-            names.append(company)
+            company_details = {
+                'Symbol': company
+            }
+            names.append(company_details)
         except:
             # do nothing
             j = 0
@@ -110,13 +113,15 @@ def UpdateProgress(progress, symbol):
 
 def WriteCompaniesToCSV(direc, companies):
     csv_file = direc + 'companies.csv'
-    # with open(csv_file, 'w') as new_csv:
-    #     writer = csv.writer(new_csv)
-    #     for item in companies:
-    #         writer.writerow(item)
-    #     # writer.writerows(companies)
-    data = pd.DataFrame(companies)
-    data.to_csv(csv_file, index=False)
+    new_companies = list(companies)
+    keys = new_companies[0].keys()
+    with open(csv_file, 'w') as new_csv:
+            writer = csv.DictWriter(new_csv, keys)
+            writer.writeheader()
+            writer.writerows(new_companies)
+        # writer.writerows(companies)
+    # data = pd.DataFrame(companies)
+    # data.to_csv(csv_file, index=False)
     return csv_file
 
 def Get5YearGrowthRate(symbol):

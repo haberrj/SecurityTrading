@@ -11,7 +11,7 @@ This image is based on Python 3 and will output various csv files with fundament
 
 *All valuations come from Yahoo Finance and must be used at the user's own risk*
 
-*Current iterations do not include technical analysis that must be done by the user*
+*Current iterations do not include technical analysis. Further analysis must be done by the user*
 
 **Requirements:**
 
