@@ -16,6 +16,6 @@ os.system(analysis_script)
 with open('/Stock_Docs/logs.txt', 'a') as log_file:
     log_file.write('Stock information collected at ' +  str(datetime.datetime.now()) + '\n')
 os.system(industry_script)
-with open('/Stock_Docs/log.txt', 'a') as log_file:
+with open('/Stock_Docs/logs.txt', 'a') as log_file:
     log_file.write('Stocks sorted into industries at ' + str(datetime.datetime.now()) + '\n')
 
