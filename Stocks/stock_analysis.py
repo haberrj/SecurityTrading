@@ -6,7 +6,8 @@
 
 import os, sys
 import json, csv
-import numpy as np, pandas as pd 
+import numpy as np
+import pandas as pd 
 import yahoo_fin.stock_info as si
 import argparse, urllib
 import stock_info as sinfo 
@@ -118,7 +119,7 @@ def AnalyzeStocks(direc, company_csv):
 if __name__ == "__main__":
     # direc = '/home/ronhaber/Documents/Stock_Docs/'
     if(get_companies == 1):
-        companies = GetAllInfo(direc)
+        companies = sinfo.GetAllInfo(direc)
         company_csv = WriteCompaniesToCSV(companies)
         AnalyzeStocks(direc, company_csv)
     else:
