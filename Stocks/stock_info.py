@@ -58,10 +58,10 @@ def GetQuoteTableInfo(symbol_direc, symbol):
 def CreateDirectoryForSymbol(direc, symbol):
     # direc is base direc for where the folder should be made
     new_direc = direc + symbol
+    # print(os.path.isdir(new_direc))
     if(os.path.isdir(new_direc)):
-        files = glob.globe(new_direc + '*')
-        for f in files:
-            os.remove(f)
+        for f in os.listdir(new_direc):
+            os.remove(os.path.join(new_direc, f))
         # return False # Temporary for the purposes of pausing the script
     else:
         os.mkdir(new_direc)
@@ -90,8 +90,9 @@ def GetAllInfo(direc):
                 'Symbol': company
             }
             names.append(company_details)
-        except:
+        except Exception as e:
             # do nothing
+            # print(e)
             j = 0
         i += 1.0
         UpdateProgress(i/float(size), company)
