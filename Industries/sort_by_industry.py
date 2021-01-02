@@ -36,7 +36,11 @@ def UpdateProgress(progress, symbol):
 
 def GetSortedInfo(filename):
     df = pd.read_csv(filename)
-    output = df.T.to_dict().values() # converts to a list of dicts
+    values = df.T.to_dict().values() # converts to a list of dicts
+    output = []
+    for item in values:
+        if(int(item['intrinsic_worth']) == 1):
+            output.append(item)
     return output
 
 def RequestInfo(symbol):
@@ -103,10 +107,10 @@ def CreateIndustryRelevantCSV(direc, info):
 
 
 if __name__ == "__main__":
-    input_csv = direc + 'round2_csv.csv'
+    input_csv = direc + 'analysis.csv'
     stock_info = GetSortedInfo(input_csv)
     fixed = FillOutInfo(stock_info)
-    output_csv = direc + 'round2_updated.csv'
+    output_csv = direc + 'final_sorted_analysis.csv'
     output = WriteNewCSV(fixed, output_csv)
     # fixed = list(GetSortedInfo(output_csv))
     industries = CreateIndustryRelevantCSV(direc, fixed)

@@ -41,6 +41,9 @@ def GetImportantData(stock_direc, symbol, intrinsic_data):
         stat_data = json.load(json2)
     details = {
         'symbol': symbol,
+        'name': '',
+        'sector': '',
+        'industry': '',
         'price': quote_data['Quote Price'],
         'intrinsic_value': intrinsic_data["intrinsic_price"],
         'intrinsic_worth': intrinsic_data['output'],
@@ -68,10 +71,11 @@ def WriteCSV(csv_file, list_dicts):
     if(CheckIfFileExits(csv_file)):
         with open(csv_file, 'a') as old_csv:
             writer = csv.writer(old_csv)
-            writer.writerow([list_dicts['symbol'], list_dicts['price'], list_dicts['intrinsic_value'], list_dicts['intrinsic_worth'], list_dicts['market_cap'],
-                            list_dicts['pe'], list_dicts['eps'], list_dicts['peg'], list_dicts['dividend'], list_dicts['dividend_yield'], list_dicts['ratio'],
-                            list_dicts['revenue'], list_dicts['revenue_per_share'], list_dicts['profit_margin'], list_dicts['ebitda'], list_dicts['net_income'],
-                            list_dicts['cash'], list_dicts['cash'], list_dicts['cash_per_share'], list_dicts['operating_cash_flow'], list_dicts['free_cash_flow']])
+            writer.writerow([list_dicts['symbol'], list_dicts['name'], list_dicts['sector'], list_dicts['industry'], list_dicts['price'], list_dicts['intrinsic_value'],
+                            list_dicts['intrinsic_worth'], list_dicts['market_cap'], list_dicts['pe'], list_dicts['eps'], list_dicts['peg'], list_dicts['dividend'], 
+                            list_dicts['dividend_yield'], list_dicts['ratio'], list_dicts['revenue'], list_dicts['revenue_per_share'], list_dicts['profit_margin'], 
+                            list_dicts['ebitda'], list_dicts['net_income'], list_dicts['cash'], list_dicts['cash'], list_dicts['cash_per_share'], 
+                            list_dicts['operating_cash_flow'], list_dicts['free_cash_flow']])
     else:
         keys = list_dicts.keys()
         with open(csv_file, 'w') as new_csv:
