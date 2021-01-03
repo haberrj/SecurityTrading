@@ -84,7 +84,7 @@ def SortIntoIndustries(direc, industry, info, keys):
         with open(industry_csv, 'a') as indus_csv:
             writer = csv.writer(indus_csv)
             writer.writerow([info['symbol'], info['name'], info['sector'], info['industry'], info['price'], info['intrinsic_value'], info['intrinsic_worth'], 
-                                info['market_cap'], info['pe'], info['eps'], info['peg'], info['dividend'], info['dividend_yield'], info['ratio'], 
+                                info['trend'], info['market_cap'], info['pe'], info['eps'], info['peg'], info['dividend'], info['dividend_yield'], info['ratio'], 
                                 info['revenue'], info['revenue_per_share'], info['profit_margin'], info['profit'], info['ebitda'], info['net_income'],
                                 info['cash'], info['cash_per_share'], info['operating_cash_flow'], info['free_cash_flow']])
         return ''
@@ -110,8 +110,9 @@ if __name__ == "__main__":
     input_csv = direc + 'analysis.csv'
     stock_info = GetSortedInfo(input_csv)
     fixed = FillOutInfo(stock_info)
-    output_csv = direc + 'final_sorted_analysis.csv'
+    output_csv = direc + 'sorted_analysis.csv'
     output = WriteNewCSV(fixed, output_csv)
     # fixed = list(GetSortedInfo(output_csv))
+    # Here I should call the technical analysis
     industries = CreateIndustryRelevantCSV(direc, fixed)
     print(industries)

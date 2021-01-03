@@ -47,6 +47,7 @@ def GetImportantData(stock_direc, symbol, intrinsic_data):
         'price': quote_data['Quote Price'],
         'intrinsic_value': intrinsic_data["intrinsic_price"],
         'intrinsic_worth': intrinsic_data['output'],
+        'trend': '',
         'market_cap': quote_data['Market Cap'],
         'pe': quote_data['PE Ratio (TTM)'],
         'eps': quote_data['EPS (TTM)'],
@@ -72,7 +73,7 @@ def WriteCSV(csv_file, list_dicts):
         with open(csv_file, 'a') as old_csv:
             writer = csv.writer(old_csv)
             writer.writerow([list_dicts['symbol'], list_dicts['name'], list_dicts['sector'], list_dicts['industry'], list_dicts['price'], list_dicts['intrinsic_value'],
-                            list_dicts['intrinsic_worth'], list_dicts['market_cap'], list_dicts['pe'], list_dicts['eps'], list_dicts['peg'], list_dicts['dividend'], 
+                            list_dicts['intrinsic_worth'], list_dicts['trend'], list_dicts['market_cap'], list_dicts['pe'], list_dicts['eps'], list_dicts['peg'], list_dicts['dividend'], 
                             list_dicts['dividend_yield'], list_dicts['ratio'], list_dicts['revenue'], list_dicts['revenue_per_share'], list_dicts['profit_margin'], 
                             list_dicts['ebitda'], list_dicts['net_income'], list_dicts['cash'], list_dicts['cash'], list_dicts['cash_per_share'], 
                             list_dicts['operating_cash_flow'], list_dicts['free_cash_flow']])
@@ -125,10 +126,8 @@ if __name__ == "__main__":
     if(get_companies == 1):
         companies = sinfo.GetAllInfo(direc)
         company_csv = WriteCompaniesToCSV(companies)
-        AnalyzeStocks(direc, company_csv)
+        print("Stock retrival complete")
     else:
         company_csv = direc + 'companies.csv'
-        AnalyzeStocks(direc, company_csv)
-    print("Complete")
-
-
+    AnalyzeStocks(direc, company_csv)
+    print("Intrinsic analysis complete")
