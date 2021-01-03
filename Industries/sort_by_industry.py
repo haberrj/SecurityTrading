@@ -105,14 +105,15 @@ def CreateIndustryRelevantCSV(direc, info):
     written.remove('')
     return written
 
+def ReadCSVAsDictList(input_csv):
+    with open(input_csv, 'r') as old_csv:
+        data = [{k: value for k, value in row.items()}
+                for row in csv.DictReader(old_csv, skipintialspace=True)]
+    return data
 
 if __name__ == "__main__":
-    input_csv = direc + 'analysis.csv'
-    stock_info = GetSortedInfo(input_csv)
-    fixed = FillOutInfo(stock_info)
-    output_csv = direc + 'sorted_analysis.csv'
-    output = WriteNewCSV(fixed, output_csv)
-    # fixed = list(GetSortedInfo(output_csv))
-    # Here I should call the technical analysis
+    input_csv = direc + 'sorted_analysis.csv'
+    fixed = ReadCSVAsDictList(input_csv)
+    print("Sorting industries...")
     industries = CreateIndustryRelevantCSV(direc, fixed)
-    print(industries)
+    print("Industries have been sorted")

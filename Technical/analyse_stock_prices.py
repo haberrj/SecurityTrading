@@ -161,6 +161,7 @@ def RequestInfo(symbol):
 if __name__ == "__main__":
     input_csv = direc + 'analysis.csv'
     stock_info = GetSortedInfo(input_csv)
+    print("Completing data and computing technical analysis...")
     fixed = FillOutInfo(stock_info)
     output_csv = direc + 'intrinsic_tech_analysis.csv'
     output = WriteNewCSV(fixed, output_csv)
