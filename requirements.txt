@@ -19,3 +19,4 @@ ssh-import-id==5.10
 urllib3==1.25.9
 yahoo-fin==0.8.6
 yfinance==0.1.55
+mibian==0.1.3
