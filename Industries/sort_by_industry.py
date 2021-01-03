@@ -17,66 +17,6 @@ parser.add_argument("-d", "--direc", type=str, required=True, help="The relevant
 args = parser.parse_args()
 direc = str(args.direc)
 
-def CheckIfFileExists(filename):
-    return os.path.exists(filename)
-
-def UpdateProgress(progress, symbol):
-    bar_length = 25
-    status = ""
-    if progress < 0:
-        progress = 0
-        status = "Halt...\r\n"
-    if progress >= 1:
-        progress = 1
-        status = "Done...\r\n"
-    block = int(round(bar_length*progress))
-    text = "\rPercent Complete: [{0}] {1}% {2}".format( "#"*block + "-"*(bar_length-block), progress*100, symbol, " ",status, "           ")
-    sys.stdout.write(text)
-    sys.stdout.flush()
-
-def GetSortedInfo(filename):
-    df = pd.read_csv(filename)
-    values = df.T.to_dict().values() # converts to a list of dicts
-    output = []
-    for item in values:
-        if(int(item['intrinsic_worth']) == 1):
-            output.append(item)
-    return output
-
-def RequestInfo(symbol):
-    symbol = str(symbol).upper()
-    ticker = yf.Ticker(symbol)
-    full_info = ticker.info
-    details = {
-        'name': full_info['longName'],
-        'industry': full_info['industry'],
-        'sector': full_info['sector'],
-        'peg': full_info['pegRatio']
-    }
-    return details
-
-def FillOutInfo(details):
-    i = 0.0
-    size = float(len(details))
-    for row in details:
-        symbol = row['symbol']
-        UpdateProgress((i/size), symbol)
-        info = RequestInfo(symbol)
-        row['name'] = info['name']
-        row['sector'] = info['sector']
-        row['industry'] = info['industry']
-        row['peg'] = info['peg']
-        i += 1.0
-    return list(details)
-
-def WriteNewCSV(info, output_csv_file):
-    keys = list(info[0].keys())
-    with open(output_csv_file, 'w') as updated:
-        writer = csv.DictWriter(updated, keys)
-        writer.writeheader()
-        writer.writerows(info)
-    return output_csv_file
-
 def SortIntoIndustries(direc, industry, info, keys):
     new_direc = direc + 'Industry_Data/'
     industry_csv = new_direc + industry + '.csv'
@@ -112,7 +52,7 @@ def ReadCSVAsDictList(input_csv):
     return data
 
 if __name__ == "__main__":
-    input_csv = direc + 'sorted_analysis.csv'
+    input_csv = direc + 'intrinsic_tech_analysis.csv'
     fixed = ReadCSVAsDictList(input_csv)
     print("Sorting industries...")
     industries = CreateIndustryRelevantCSV(direc, fixed)
