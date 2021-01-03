@@ -10,7 +10,6 @@ import pandas as pd
 import numpy as np 
 import argparse
 import yahoo_fin.stock_info as si
-import haber_utils.utils as utils
 
 # Consider linear regression https://stackoverflow.com/questions/10048571/python-finding-a-trend-in-a-set-of-numbers
 # Or consider least squares
@@ -134,7 +133,7 @@ def FillOutInfo(details):
     size = float(len(details))
     for row in details:
         symbol = row['symbol']
-        utils.UpdateProgress((i/size), symbol)
+        UpdateProgress((i/size), symbol)
         info = RequestInfo(symbol)
         row['name'] = info['name']
         row['sector'] = info['sector']
@@ -157,6 +156,20 @@ def RequestInfo(symbol):
         'trend': trend
     }
     return details
+
+def UpdateProgress(progress, symbol):
+    bar_length = 25
+    status = ""
+    if progress < 0:
+        progress = 0
+        status = "Halt...\r\n"
+    if progress >= 1:
+        progress = 1
+        status = "Done...\r\n"
+    block = int(round(bar_length*progress))
+    text = "\rPercent Complete: [{0}] {1}% {2}".format( "#"*block + "-"*(bar_length-block), progress*100, symbol, " ",status)
+    sys.stdout.write(text)
+    sys.stdout.flush()
 
 if __name__ == "__main__":
     input_csv = direc + 'analysis.csv'

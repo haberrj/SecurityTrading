@@ -6,6 +6,7 @@ RUN mkdir /Stock_Docs && mkdir /scripts
 
 ADD Stocks /scripts/
 ADD Industries /scripts/
+ADD Technical /scripts/
 COPY execute.py /scripts
 COPY requirements.txt /scripts
 
