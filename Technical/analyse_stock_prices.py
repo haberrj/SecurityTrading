@@ -10,6 +10,7 @@ import pandas as pd
 import numpy as np 
 import argparse
 import yahoo_fin.stock_info as si
+import yfinance as yf
 
 # Consider linear regression https://stackoverflow.com/questions/10048571/python-finding-a-trend-in-a-set-of-numbers
 # Or consider least squares
@@ -80,15 +81,15 @@ def DoubleExponentialSmoothing(series, alpha=0.005, beta=0.005):
     forecast, F_t+m = S_t + m*b_t
     result[len(series)] is the estimate of series[len(series)]
     Inputs
-        series: series to forecast
-        H     : forecast horizon
+        series: series to analyse
         alpha : smoothing constant. 
                 When alpha is close to 1, dampening is quick. 
                 When alpha is close to 0, dampening is slow
         beta  : smoothing constant for trend
         return_all : if 1 return both original series + predictions, if 0 return predictions only
     Outputs
-        the predictions of length H
+        moving average
+    https://towardsdatascience.com/forecasting-stock-prices-using-exponential-smoothing-b37dfe54e8e9
     """
     result = [0, series[0]]   
     level = series[0]
@@ -147,7 +148,7 @@ def RequestInfo(symbol):
     symbol = str(symbol).upper()
     ticker = yf.Ticker(symbol)
     full_info = ticker.info
-    trend, coeff = TechAnalysisAlgorithm(symbol)
+    trend = TechAnalysisAlgorithm(symbol) * (10**6) # Since the numbers get very small otherwise
     details = {
         'name': full_info['longName'],
         'industry': full_info['industry'],
@@ -174,7 +175,8 @@ def UpdateProgress(progress, symbol):
 if __name__ == "__main__":
     input_csv = direc + 'analysis.csv'
     stock_info = GetSortedInfo(input_csv)
-    print("Completing data and computing technical analysis...")
+    print("Completing data collection and computing technical analysis...")
     fixed = FillOutInfo(stock_info)
     output_csv = direc + 'intrinsic_tech_analysis.csv'
     output = WriteNewCSV(fixed, output_csv)
+    print("Completed data collection and technical analysis")

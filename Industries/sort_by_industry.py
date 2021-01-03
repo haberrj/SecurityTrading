@@ -17,6 +17,9 @@ parser.add_argument("-d", "--direc", type=str, required=True, help="The relevant
 args = parser.parse_args()
 direc = str(args.direc)
 
+def CheckIfFileExists(filename):
+    return os.path.isfile(filename)
+
 def SortIntoIndustries(direc, industry, info, keys):
     new_direc = direc + 'Industry_Data/'
     industry_csv = new_direc + industry + '.csv'
@@ -48,7 +51,7 @@ def CreateIndustryRelevantCSV(direc, info):
 def ReadCSVAsDictList(input_csv):
     with open(input_csv, 'r') as old_csv:
         data = [{k: value for k, value in row.items()}
-                for row in csv.DictReader(old_csv, skipintialspace=True)]
+                for row in csv.DictReader(old_csv, skipinitialspace=True)]
     return data
 
 if __name__ == "__main__":
