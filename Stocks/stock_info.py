@@ -60,9 +60,9 @@ def CreateDirectoryForSymbol(direc, symbol):
     new_direc = direc + symbol
     # print(os.path.isdir(new_direc))
     if(os.path.isdir(new_direc)):
-        # for f in os.listdir(new_direc):
-        #     os.remove(os.path.join(new_direc, f))
-        return False # Temporary for the purposes of pausing the script
+        for f in os.listdir(new_direc):
+            os.remove(os.path.join(new_direc, f))
+        # return False # Temporary for the purposes of pausing the script
     else:
         os.mkdir(new_direc)
     return new_direc + '/'
@@ -80,14 +80,14 @@ def GetAllInfo(direc):
     for company in companies:
         try:
             symbol_direc = CreateDirectoryForSymbol(sub_direc, company)
-            if(symbol_direc == False):
-                company_details = {
-                'Symbol': company
-                }
-                names.append(company_details)
-                # names.append(company) # This will allow me to exit out if I can't run the script in one shot
-                i += 1.0
-                continue
+            # if(symbol_direc == False):
+            #     company_details = {
+            #     'Symbol': company
+            #     }
+            #     names.append(company_details)
+            #     # names.append(company) # This will allow me to exit out if I can't run the script in one shot
+            #     i += 1.0
+            #     continue
             GetStatistics(symbol_direc, company)
             GetQuoteTableInfo(symbol_direc, company)
             company_details = {

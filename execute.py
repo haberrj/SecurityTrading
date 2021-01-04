@@ -8,7 +8,7 @@ import os
 import datetime
 
 analysis_script = 'python3 /scripts/stock_analysis.py -d /Stock_Docs/ -g 1' # since this will execute the analysis
-tech_analysis_script = 'python3 /scripts/stock_analysis.py -d /Stock_Docs/'
+tech_analysis_script = 'python3 /scripts/analyse_stock_prices.py -d /Stock_Docs/'
 industry_script = 'python3 /scripts/sort_by_industry.py -d /Stock_Docs/'
 
 with open('/Stock_Docs/logs.txt', 'w') as log_file:
