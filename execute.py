@@ -13,7 +13,7 @@ industry_script = 'python3 /scripts/sort_by_industry.py -d /Stock_Docs/'
 
 with open('/Stock_Docs/logs.txt', 'w') as log_file:
     log_file.write('Beginning stock analysis at ' +  str(datetime.datetime.now()) + '\n')
-# os.system(analysis_script)
+os.system(analysis_script)
 with open('/Stock_Docs/logs.txt', 'a') as log_file:
     log_file.write('Stock information collected at ' +  str(datetime.datetime.now()) + '\n')
 os.system(tech_analysis_script)
