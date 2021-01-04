@@ -54,7 +54,9 @@ def GetOptionsGreeks(symbol, dates):
     print("Options Greeks for", symbol.upper())
     for date in dates:
         print("\nAnalyzing data for expiry of", date)
-        puts_holder = op.get_puts(symbol, date=date)
+        try:
+            puts_holder = op.get_puts(symbol, date=date)
+        except 
         days_to_expiry = CalculateDaysToExpiry(date)
         new_puts = puts_holder[puts_holder.Strike < current_price]
         values = {
@@ -68,6 +70,7 @@ def GetOptionsGreeks(symbol, dates):
             greeks = CalculateGreeksOTMPuts(item['Strike'], current_price, days_to_expiry, item['Implied Volatility'])
             greeks_holder = {
                 'strike': item['Strike'],
+                'name': item['Contract Name'],
                 'put_price': item['Last Price'],
                 'delta': utils.RoundValueDown(greeks.putDelta, 4),
                 'theta': utils.RoundValueDown(greeks.putTheta, 4),
@@ -80,9 +83,3 @@ def GetOptionsGreeks(symbol, dates):
         greeks_list.append(values)
     print('\n')
     return greeks_list
-
-if __name__ == "__main__":
-    dates = GetOptionsExpirationDates('tsla')
-    greeks = GetOptionsGreeks('tsla', dates) 
-    print(greeks[-1]['values'][-1])
-    print(len(greeks))
