@@ -106,6 +106,8 @@ def AnalyzeStocks(direc, company_csv):
         if(symbol in written_values):
             # print(symbol + " already found")
             continue
+        if(str(symbol) == 'nan'):
+            continue
         try:
             intrinsic_data = iv.GetRelevantIntrinsicValueData(stock_direc, symbol, 0.95, 0.10, 5) #95% safety and 10% rate of return
             important_data = GetImportantData(stock_direc, symbol, intrinsic_data)
@@ -125,7 +127,7 @@ if __name__ == "__main__":
     # direc = '/home/ronhaber/Documents/Stock_Docs/'
     if(get_companies == 1):
         companies = sinfo.GetAllInfo(direc)
-        company_csv = WriteCompaniesToCSV(companies)
+        company_csv = sinfo.WriteCompaniesToCSV(direc, companies)
         print("Stock retrival complete")
     else:
         company_csv = direc + 'companies.csv'
