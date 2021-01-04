@@ -63,7 +63,7 @@ def FindBestSpreads(symbol, options_data):
             buy_strike = date['info'][i-price_spread]['strike']
             max_return = ReturnCalculation(buy_price, sell_price)
             max_risk = RiskCalculation(buy_strike, sell_strike, buy_price, sell_price)
-            deltas = max(date['info'][i]['delta'], date['info'][i-price_spread]['delta']) 
+            deltas = min(date['info'][i]['delta'], date['info'][i-price_spread]['delta']) 
             ratio = float(max_return)/float(max_risk)
             if(ratio >= 0.15): #15% return:risk
                 sell_off = utils.RoundValueDown((0.9*max_return), 2)
