@@ -54,7 +54,11 @@ def GetOptionsGreeks(symbol, dates):
     print("Options Greeks for", symbol.upper())
     for date in dates:
         print("\nAnalyzing data for expiry of", date)
-        puts_holder = op.get_puts(symbol, date=date)
+        try:
+            puts_holder = op.get_puts(symbol, date=date)
+        except ValueError:
+            print("No options for the expiry date ", str(date), " found")
+            continue
         days_to_expiry = CalculateDaysToExpiry(date)
         new_puts = puts_holder[puts_holder.Strike < current_price]
         values = {
