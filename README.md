@@ -19,9 +19,14 @@ Outputs:
 
 Requirements:
 -------
-The user must make a share folder (to be place under the -v tag in the run command) with two subfolders:
-- Stock_Data
-- Industry_Data
+- Internet Connection
+- Docker installed
+- Minimum 1Gb hard drive space
+
+*Deprecated*
+*The user must make a share folder (to be place under the -v tag in the run command) with two subfolders:*
+- *Stock_Data*
+- *Industry_Data*
 
 Docker Instructions:
 -------
