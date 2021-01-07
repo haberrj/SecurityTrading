@@ -7,6 +7,7 @@
 import os, sys
 import os.path
 import json, csv
+import haber_utils as utils
 import argparse
 import pandas as pd
 import yfinance as yf
@@ -56,6 +57,7 @@ def ReadCSVAsDictList(input_csv):
 
 if __name__ == "__main__":
     input_csv = direc + 'intrinsic_tech_analysis.csv'
+    new_direc = utils.CreateNewDirec(direc, 'Industry_Data')
     fixed = ReadCSVAsDictList(input_csv)
     print("Sorting industries...")
     industries = CreateIndustryRelevantCSV(direc, fixed)
