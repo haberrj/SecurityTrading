@@ -7,7 +7,7 @@
 import os, sys
 import os.path
 import json, csv
-import haber_utils as utils
+import haber_utils.utils as utils
 import argparse
 import pandas as pd
 import yfinance as yf
