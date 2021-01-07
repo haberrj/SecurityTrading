@@ -123,9 +123,18 @@ def AnalyzeStocks(direc, company_csv):
         WriteCSV(csv_output, important_data)
     return csv_output
 
+def CreateTopDirec(direc, name):
+    new_name = direc + name
+    if(os.path.isdir(new_name)):
+        return
+    else:
+        os.mkdir(new_name)
+    return new_name
+
 if __name__ == "__main__":
     # direc = '/home/ronhaber/Documents/Stock_Docs/'
     if(get_companies == 1):
+        new_direc = CreateTopDirec(direc, 'Stock_Data')
         companies = sinfo.GetAllInfo(direc)
         company_csv = sinfo.WriteCompaniesToCSV(direc, companies)
         print("Stock retrival complete")
