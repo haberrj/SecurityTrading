@@ -66,15 +66,18 @@ def GetOptionsGreeks(symbol, dates):
         for key, item in new_puts.iterrows():
             item['Implied Volatility'] = float(ChangeImpVol(item['Implied Volatility']))
             greeks = CalculateGreeksOTMPuts(item['Strike'], current_price, days_to_expiry, item['Implied Volatility'])
-            greeks_holder = {
-                'strike': item['Strike'],
-                'name': item['Contract Name'],
-                'put_price': item['Last Price'],
-                'delta': utils.RoundValueDown(greeks.putDelta, 4),
-                'theta': utils.RoundValueDown(greeks.putTheta, 4),
-                'gamma': utils.RoundValueDown(greeks.gamma, 4),
-                'vega': utils.RoundValueDown(greeks.vega, 4)
-            }
+            try:
+                greeks_holder = {
+                    'strike': item['Strike'],
+                    'name': item['Contract Name'],
+                    'put_price': item['Last Price'],
+                    'delta': utils.RoundValueDown(greeks.putDelta, 4),
+                    'theta': utils.RoundValueDown(greeks.putTheta, 4),
+                    'gamma': utils.RoundValueDown(greeks.gamma, 4),
+                    'vega': utils.RoundValueDown(greeks.vega, 4)
+                }
+            except TypeError:
+                continue
             values['values'].append(greeks_holder)
             i += 1.0
             utils.UpdateProgress((i/size), '')
