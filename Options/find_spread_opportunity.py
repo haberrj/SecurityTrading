@@ -33,8 +33,8 @@ def ReturnCalculation(buy_price, sell_price):
 
 def FindPricesBasedOnDelta(options_data):
     # will grab the options in the ranges
-    lower_delta = 0.10
-    upper_delta = 0.32
+    lower_delta = 0.08
+    upper_delta = 0.27
     options_by_date = []
     for date in options_data:
         # print(date)
