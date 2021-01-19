@@ -105,7 +105,10 @@ def PickChosenStocks(direc, stocks_csv):
     base_direc = direc + 'Options_Data/'
     new_direc = utils.CreateNewDirec(base_direc, current_date)
     for symbol in stocks:
-        output = RunOptionsAnalysis(symbol)
+        try:
+            output = RunOptionsAnalysis(symbol)
+        except IndexError:
+            continue
         output_csv = symbol + '_options_analysis_' + current_date
         try:
             written_docs.append(utils.WriteDictToCSV(new_direc, output, output_csv))
