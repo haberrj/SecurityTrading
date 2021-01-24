@@ -92,4 +92,5 @@ def GetOptionsGreeks(symbol, dates):
         puts_greeks_list.append(puts_values)
         calls_greeks_list.append(calls_values)
     print('\n')
+    print(puts_greeks_list)
     return calls_greeks_list, puts_greeks_list

@@ -37,7 +37,6 @@ def FindPutsPricesBasedOnDelta(options_data):
     upper_delta = 0.27
     options_by_date = []
     for date in options_data:
-        print(date.keys())
         details = {
             'expiry': date['expiry'],
             'info': []
