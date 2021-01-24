@@ -31,13 +31,13 @@ def ReturnCalculation(buy_price, sell_price):
     max_return = -1 * (buy_price - sell_price) * 100
     return max_return
 
-def FindPricesBasedOnDelta(options_data):
+def FindPutsPricesBasedOnDelta(options_data):
     # will grab the options in the ranges
     lower_delta = 0.08
     upper_delta = 0.27
     options_by_date = []
     for date in options_data:
-        # print(date)
+        print(date.keys())
         details = {
             'expiry': date['expiry'],
             'info': []
@@ -50,15 +50,70 @@ def FindPricesBasedOnDelta(options_data):
         options_by_date.append(details)
     return options_by_date
 
-def FindBestSpreads(symbol, options_data):
+def FindCallsPricesBasedOnDelta(options_data):
+    # will grab the options in the ranges
+    lower_delta = 0.70
+    upper_delta = 0.95
+    options_by_date = []
+    for date in options_data:
+        # print(date)
+        details = {
+            'expiry': date['expiry'],
+            'info': []
+        }
+        for val in date['values']:
+            if(lower_delta <= (val['delta']) <= upper_delta):
+                details['info'].append(val)
+            else:
+                continue
+        options_by_date.append(details)
+    return options_by_date
+
+def FindBestCreditSpreads(symbol, options_data):
     # Will compare only single spread puts to limit risk
     price_spread = 1
     options_matchings = []
     for date in options_data:
         size = len(date['info'])
         for i in range(price_spread, size):
-            sell_price = date['info'][i]['put_price']
-            buy_price = date['info'][i-price_spread]['put_price']
+            sell_price = date['info'][i]['price']
+            buy_price = date['info'][i-price_spread]['price']
+            sell_strike = date['info'][i]['strike']
+            buy_strike = date['info'][i-price_spread]['strike']
+            max_return = ReturnCalculation(buy_price, sell_price)
+            max_risk = RiskCalculation(buy_strike, sell_strike, buy_price, sell_price)
+            deltas = min(date['info'][i]['delta'], date['info'][i-price_spread]['delta'])
+            try:
+                ratio = float(max_return)/float(max_risk)
+            except ZeroDivisionError:
+                max_risk = 1.0
+                ratio = float(max_return)/float(max_risk)
+            if(ratio >= 0.15): #10% return:risk
+                sell_off = utils.RoundValueDown((0.9*max_return), 2)
+                details = {
+                    'symbol': symbol.upper(),
+                    'expiry': date['expiry'],
+                    'probability': str((1+deltas) * 100) + '%',
+                    'buy_strike': buy_strike,
+                    'sell_strike': sell_strike,
+                    'approx_spread': utils.RoundValueDown((buy_price - sell_price),2),
+                    'return': utils.RoundValueDown(max_return, 0),
+                    'risk': utils.RoundValueDown(max_risk, 0),
+                    'sell_off': sell_off,
+                    'return_ratio': str(utils.RoundValueDown(sell_off/max_risk, 3) * 100) + '%'
+                }
+                options_matchings.append(details)
+    return options_matchings
+
+def FindBestDebitSpreads(symbol, options_data):
+    # Will compare only single spread puts to limit risk
+    price_spread = 2
+    options_matchings = []
+    for date in options_data:
+        size = len(date['info'])
+        for i in range(price_spread, size):
+            sell_price = date['info'][i]['price']
+            buy_price = date['info'][i-price_spread]['price']
             sell_strike = date['info'][i]['strike']
             buy_strike = date['info'][i-price_spread]['strike']
             max_return = ReturnCalculation(buy_price, sell_price)
@@ -86,11 +141,18 @@ def FindBestSpreads(symbol, options_data):
                 options_matchings.append(details)
     return options_matchings
 
-def RunOptionsAnalysis(symbol):
+def RunCreditOptionsAnalysis(symbol):
     dates = goi.GetOptionsExpirationDates(symbol)
     greeks = goi.GetOptionsGreeks(symbol, dates) 
-    options = FindPricesBasedOnDelta(greeks)
-    output = FindBestSpreads(symbol, options)
+    options = FindPutsPricesBasedOnDelta(greeks)
+    output = FindBestCreditSpreads(symbol, options)
+    return output
+
+def RunDebitOptionsAnalysis(symbol):
+    dates = goi.GetOptionsExpirationDates(symbol)
+    greeks = goi.GetOptionsGreeks(symbol, dates) 
+    options = FindCallsPricesBasedOnDelta(greeks)
+    output = FindBestDebitSpreads(symbol, options)
     return output
 
 def ReadChosenStocksCSV(stocks_csv):
@@ -99,19 +161,23 @@ def ReadChosenStocksCSV(stocks_csv):
     return stocks
 
 def PickChosenStocks(direc, stocks_csv):
-    stocks = ReadChosenStocksCSV(stocks_csv)
+    # stocks = ReadChosenStocksCSV(stocks_csv)
+    stocks = ['AMD', 'GME']
     current_date = (datetime.datetime.now().date()).strftime('%m_%d_%Y')
     written_docs = []
     base_direc = direc + 'Options_Data/'
     new_direc = utils.CreateNewDirec(base_direc, current_date)
     for symbol in stocks:
         try:
-            output = RunOptionsAnalysis(symbol)
+            credit_output = RunCreditOptionsAnalysis(symbol)
+            debit_output = RunDebitOptionsAnalysis(symbol)
         except IndexError:
             continue
-        output_csv = symbol + '_options_analysis_' + current_date
+        credit_output_csv = symbol + '_credit_spread_analysis_' + current_date
+        debit_output_csv = symbol + '_credit_spread_analysis_' + current_date
         try:
-            written_docs.append(utils.WriteDictToCSV(new_direc, output, output_csv))
+            written_docs.append(utils.WriteDictToCSV(new_direc, credit_output, credit_output_csv))
+            written_docs.append(utils.WriteDictToCSV(new_direc, debit_output, debit_output_csv))
         except TypeError:
             continue
     return written_docs
