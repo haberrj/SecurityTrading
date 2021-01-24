@@ -18,7 +18,7 @@ def GetOptionsExpirationDates(symbol):
     string_dates = op.get_expiration_dates(symbol)
     current_date = datetime.datetime.now()
     # Will change the max date later for CCs or CSPs but for credit spreads keep the timeframe small
-    max_future_date = current_date + relativedelta(months=+2) # two months out
+    max_future_date = current_date + relativedelta(months=+1) # one month out
     dates = []
     for date in string_dates:
         holder = datetime.datetime.strptime(date, '%B %d, %Y')
@@ -45,7 +45,8 @@ def ChangeImpVol(string):
     new_string = new_string.replace(',', '')
     return new_string
 
-def OptionsIteration(data_table, date, current_price, days_to_expiry):
+def OptionsIteration(data_table, date, current_price, days_to_expiry, call_or_put):
+    # call_or_put must be a string that is either call or put
     values = {
         'expiry': date,
         'values': []
@@ -56,15 +57,26 @@ def OptionsIteration(data_table, date, current_price, days_to_expiry):
         item['Implied Volatility'] = float(ChangeImpVol(item['Implied Volatility']))
         greeks = CalculateGreeks(item['Strike'], current_price, days_to_expiry, item['Implied Volatility'])
         try:
-            greeks_holder = {
-                'strike': item['Strike'],
-                'name': item['Contract Name'],
-                'price': item['Last Price'],
-                'delta': utils.RoundValueDown(greeks.putDelta, 4),
-                'theta': utils.RoundValueDown(greeks.putTheta, 4),
-                'gamma': utils.RoundValueDown(greeks.gamma, 4),
-                'vega': utils.RoundValueDown(greeks.vega, 4)
-            }
+            if(call_or_put == 'put'):
+                greeks_holder = {
+                    'strike': item['Strike'],
+                    'name': item['Contract Name'],
+                    'price': item['Last Price'],
+                    'delta': utils.RoundValueDown(greeks.putDelta, 4),
+                    'theta': utils.RoundValueDown(greeks.putTheta, 4),
+                    'gamma': utils.RoundValueDown(greeks.gamma, 4),
+                    'vega': utils.RoundValueDown(greeks.vega, 4)
+                }
+            else:
+                greeks_holder = {
+                    'strike': item['Strike'],
+                    'name': item['Contract Name'],
+                    'price': item['Last Price'],
+                    'delta': utils.RoundValueDown(greeks.callDelta, 4),
+                    'theta': utils.RoundValueDown(greeks.callTheta, 4),
+                    'gamma': utils.RoundValueDown(greeks.gamma, 4),
+                    'vega': utils.RoundValueDown(greeks.vega, 4)
+                }
         except TypeError:
             continue
         values['values'].append(greeks_holder)
@@ -87,10 +99,9 @@ def GetOptionsGreeks(symbol, dates):
         days_to_expiry = CalculateDaysToExpiry(date)
         new_puts = puts_holder[puts_holder.Strike < current_price]
         new_calls = calls_holder[calls_holder.Strike < current_price]
-        puts_values = OptionsIteration(new_puts, date, current_price, days_to_expiry)
-        calls_values = OptionsIteration(new_calls, date, current_price, days_to_expiry)
+        puts_values = OptionsIteration(new_puts, date, current_price, days_to_expiry, 'put')
+        calls_values = OptionsIteration(new_calls, date, current_price, days_to_expiry, 'call')
         puts_greeks_list.append(puts_values)
         calls_greeks_list.append(calls_values)
     print('\n')
-    print(puts_greeks_list)
     return calls_greeks_list, puts_greeks_list

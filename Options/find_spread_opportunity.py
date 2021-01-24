@@ -140,16 +140,19 @@ def FindBestDebitSpreads(symbol, options_data):
                 options_matchings.append(details)
     return options_matchings
 
-def RunCreditOptionsAnalysis(symbol):
+def RunOptionsAnalysis(symbol):
     dates = goi.GetOptionsExpirationDates(symbol)
-    greeks = goi.GetOptionsGreeks(symbol, dates) 
+    calls_greeks, puts_greeks = goi.GetOptionsGreeks(symbol, dates)
+    credit_output = RunCreditOptionsAnalysis(symbol, puts_greeks)
+    debit_output = RunDebitOptionsAnalysis(symbol, calls_greeks)
+    return credit_output, debit_output
+
+def RunCreditOptionsAnalysis(symbol, greeks):
     options = FindPutsPricesBasedOnDelta(greeks)
     output = FindBestCreditSpreads(symbol, options)
     return output
 
-def RunDebitOptionsAnalysis(symbol):
-    dates = goi.GetOptionsExpirationDates(symbol)
-    greeks = goi.GetOptionsGreeks(symbol, dates) 
+def RunDebitOptionsAnalysis(symbol, greeks):
     options = FindCallsPricesBasedOnDelta(greeks)
     output = FindBestDebitSpreads(symbol, options)
     return output
@@ -168,17 +171,16 @@ def PickChosenStocks(direc, stocks_csv):
     new_direc = utils.CreateNewDirec(base_direc, current_date)
     for symbol in stocks:
         try:
-            credit_output = RunCreditOptionsAnalysis(symbol)
-            debit_output = RunDebitOptionsAnalysis(symbol)
+            credit_output, debit_output = RunOptionsAnalysis(symbol)
         except IndexError:
             continue
         credit_output_csv = symbol + '_credit_spread_analysis_' + current_date
-        debit_output_csv = symbol + '_credit_spread_analysis_' + current_date
-        try:
-            written_docs.append(utils.WriteDictToCSV(new_direc, credit_output, credit_output_csv))
-            written_docs.append(utils.WriteDictToCSV(new_direc, debit_output, debit_output_csv))
-        except TypeError:
-            continue
+        debit_output_csv = symbol + '_debit_spread_analysis_' + current_date
+        # try:
+        written_docs.append(utils.WriteDictToCSV(new_direc, credit_output, credit_output_csv))
+        written_docs.append(utils.WriteDictToCSV(new_direc, debit_output, debit_output_csv))
+        # except TypeError:
+        #     continue
     return written_docs
 
 if __name__ == "__main__":
