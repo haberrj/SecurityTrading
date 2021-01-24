@@ -178,6 +178,8 @@ def PickChosenStocks(direc, stocks_csv):
     written_docs = []
     base_direc = direc + 'Options_Data/'
     new_direc = utils.CreateNewDirec(base_direc, current_date)
+    credit_direc = utils.CreateNewDirec(new_direc, 'Credit_Spreads')
+    debit_direc = utils.CreateNewDirec(new_direc, 'Debit_Spreads')
     for symbol in stocks:
         try:
             credit_output, debit_output = RunOptionsAnalysis(symbol)
@@ -186,8 +188,8 @@ def PickChosenStocks(direc, stocks_csv):
         credit_output_csv = symbol + '_credit_spread_analysis_' + current_date
         debit_output_csv = symbol + '_debit_spread_analysis_' + current_date
         try:
-            written_docs.append(utils.WriteDictToCSV(new_direc, credit_output, credit_output_csv))
-            written_docs.append(utils.WriteDictToCSV(new_direc, debit_output, debit_output_csv))
+            written_docs.append(utils.WriteDictToCSV(credit_direc, credit_output, credit_output_csv))
+            written_docs.append(utils.WriteDictToCSV(debit_direc, debit_output, debit_output_csv))
         except TypeError:
             continue
     return written_docs
