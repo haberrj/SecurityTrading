@@ -21,15 +21,23 @@ parser.add_argument("-d", "--directory", type=str, required=True, help="The dire
 args = parser.parse_args()
 direc = str(args.directory)
 
-def RiskCalculation(buy_strike, sell_strike, buy_price, sell_price):
+def CreditRiskCalculation(buy_strike, sell_strike, buy_price, sell_price):
     # will assume amount is 1 for now
-    max_risk = ((sell_strike - buy_strike) + ((-1 * sell_price) + buy_price)) * 100
+    max_risk = ((sell_strike - buy_strike) + (buy_price - sell_price)) * 100
     return max_risk
 
-def ReturnCalculation(buy_price, sell_price):
+def CreditReturnCalculation(buy_price, sell_price):
     # amount will be 1 for now
     max_return = -1 * (buy_price - sell_price) * 100
     return max_return
+
+def DebitReturnCalculation(buy_strike, sell_strike, buy_price, sell_price):
+    max_return = ((sell_strike - buy_strike) - (buy_price - sell_price)) * 100
+    return max_return
+
+def DebitRiskCalculation(buy_price, sell_price):
+    max_risk = (buy_price - sell_price) * 100
+    return max_risk
 
 def FindPutsPricesBasedOnDelta(options_data):
     # will grab the options in the ranges
@@ -79,9 +87,9 @@ def FindBestCreditSpreads(symbol, options_data):
             buy_price = date['info'][i-price_spread]['price']
             sell_strike = date['info'][i]['strike']
             buy_strike = date['info'][i-price_spread]['strike']
-            max_return = ReturnCalculation(buy_price, sell_price)
-            max_risk = RiskCalculation(buy_strike, sell_strike, buy_price, sell_price)
-            deltas = min(date['info'][i]['delta'], date['info'][i-price_spread]['delta'])
+            max_return = CreditReturnCalculation(buy_price, sell_price)
+            max_risk = CreditRiskCalculation(buy_strike, sell_strike, buy_price, sell_price)
+            deltas = max(date['info'][i]['delta'], date['info'][i-price_spread]['delta'])
             try:
                 ratio = float(max_return)/float(max_risk)
             except ZeroDivisionError:
@@ -115,22 +123,24 @@ def FindBestDebitSpreads(symbol, options_data):
             buy_price = date['info'][i-price_spread]['price']
             sell_strike = date['info'][i]['strike']
             buy_strike = date['info'][i-price_spread]['strike']
-            max_return = ReturnCalculation(buy_price, sell_price)
-            max_risk = RiskCalculation(buy_strike, sell_strike, buy_price, sell_price)
+            max_return = DebitReturnCalculation(buy_strike, sell_strike, buy_price, sell_price)
+            max_risk = DebitRiskCalculation(buy_price, sell_price)
             deltas = min(date['info'][i]['delta'], date['info'][i-price_spread]['delta'])
             try:
                 ratio = float(max_return)/float(max_risk)
             except ZeroDivisionError:
                 max_risk = 1.0
                 ratio = float(max_return)/float(max_risk)
-            if(ratio >= 0.15): #15% return:risk
+            if(ratio >= 0.15): #100% return:risk
                 sell_off = utils.RoundValueDown((0.9*max_return), 2)
                 details = {
                     'symbol': symbol.upper(),
                     'expiry': date['expiry'],
-                    'probability': str((1+deltas) * 100) + '%',
+                    'probability': str((deltas) * 100) + '%',
                     'buy_strike': buy_strike,
+                    'buy_price': buy_price,
                     'sell_strike': sell_strike,
+                    'sell_price': sell_price,
                     'approx_spread': utils.RoundValueDown((buy_price - sell_price),2),
                     'return': utils.RoundValueDown(max_return, 0),
                     'risk': utils.RoundValueDown(max_risk, 0),
@@ -163,8 +173,7 @@ def ReadChosenStocksCSV(stocks_csv):
     return stocks
 
 def PickChosenStocks(direc, stocks_csv):
-    # stocks = ReadChosenStocksCSV(stocks_csv)
-    stocks = ['AMD', 'GME']
+    stocks = ReadChosenStocksCSV(stocks_csv)
     current_date = (datetime.datetime.now().date()).strftime('%m_%d_%Y')
     written_docs = []
     base_direc = direc + 'Options_Data/'
@@ -176,11 +185,11 @@ def PickChosenStocks(direc, stocks_csv):
             continue
         credit_output_csv = symbol + '_credit_spread_analysis_' + current_date
         debit_output_csv = symbol + '_debit_spread_analysis_' + current_date
-        # try:
-        written_docs.append(utils.WriteDictToCSV(new_direc, credit_output, credit_output_csv))
-        written_docs.append(utils.WriteDictToCSV(new_direc, debit_output, debit_output_csv))
-        # except TypeError:
-        #     continue
+        try:
+            written_docs.append(utils.WriteDictToCSV(new_direc, credit_output, credit_output_csv))
+            written_docs.append(utils.WriteDictToCSV(new_direc, debit_output, debit_output_csv))
+        except TypeError:
+            continue
     return written_docs
 
 if __name__ == "__main__":
