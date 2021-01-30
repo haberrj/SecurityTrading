@@ -51,7 +51,7 @@ if __name__ == "__main__":
     anamoly_direc = direc + 'Anamolies/Short_Percentages/'
     current_date = (datetime.datetime.now().date()).strftime('%m_%d_%Y')
     date_direc = hu.CreateNewDirec(anamoly_direc, current_date)
-    output_csv = 'short_percents.csv'
+    output_csv = 'short_percents'
     data = RunShortCheck(direc, company_csv)
     try:
         output_doc = hu.WriteDictToCSV(date_direc, data, output_csv)
