@@ -1,0 +1,4 @@
+This folder will act as a check to look for any crazy anamolies that exist in the market
+Currently looking for:
+- Short Squeeze/Gamma Squeeze oppurtunities
+- MBS bad credit ratings
