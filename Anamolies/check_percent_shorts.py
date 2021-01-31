@@ -19,6 +19,7 @@ direc = str(args.directory)
 def CheckPercentShort(data):
     short_shares = data['Value']['13']
     float_shares = data['Value']['10']
+    outstanding_shares = data['Value']['9']
     try:
         if(short_shares[-1] == 'M'):
             short_shares = float(short_shares[:-1]) * 1000000.0
@@ -37,12 +38,22 @@ def CheckPercentShort(data):
             float_shares = float(float_shares[:-1]) * 1000000000000.0
         else:
             float_shares = float(float_shares[:-1]) * 1000.0
+        
+        if(outstanding_shares[-1] == 'M'):
+            outstanding_shares = float(outstanding_shares[:-1]) * 1000000.0
+        elif(outstanding_shares[-1] == 'B'):
+            outstanding_shares = float(outstanding_shares[:-1]) * 1000000000.0
+        elif(outstanding_shares[-1] == 'T'):
+            outstanding_shares = float(outstanding_shares[:-1]) * 1000000000000.0
+        else:
+            outstanding_shares = float(outstanding_shares[:-1]) * 1000.0
     except TypeError:
-        return 0.0
+        return 0.0, 0.0
     except ValueError:
-        return 0.0
-    short_percent = short_shares/float_shares * 100.0
-    return short_percent
+        return 0.0, 0.0
+    short_outstanding_percent = short_shares/outstanding_shares * 100.0
+    short_float_percent = short_shares/float_shares * 100.0
+    return short_float_percent, short_outstanding_percent
 
 def RunShortCheck(direc, company_csv):
     company_list = utils.GetCompanies(company_csv)
@@ -53,8 +64,8 @@ def RunShortCheck(direc, company_csv):
             stats = utils.GetCompanyInfoFromJson(stock_direc, company)
         except FileNotFoundError:
             continue
-        short_percent = CheckPercentShort(stats)
-        if(short_percent >= 75):
+        short_percent, short_outstanding_percent = CheckPercentShort(stats)
+        if(short_percent >= 75 and short_outstanding_percent >= 75):
             holder = {
                 'symbol': company,
                 'short_percentage': short_percent
