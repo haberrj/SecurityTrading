@@ -17,15 +17,31 @@ args = parser.parse_args()
 direc = str(args.directory)
 
 def CheckPercentShort(data):
-    short_percent = data['Value']['15']
+    short_shares = data['Value']['13']
+    float_shares = data['Value']['10']
     try:
-        short_percent = short_percent[:-1]
+        if(short_shares[-1] == 'M'):
+            short_shares = float(short_shares[:-1]) * 1000000.0
+        elif(short_shares[-1] == 'B'):
+            short_shares = float(short_shares[:-1]) * 1000000000.0
+        elif(short_shares[-1] == 'T'):
+            short_shares = float(short_shares[:-1]) * 1000000000000.0
+        else:
+            short_shares = float(short_shares[:-1]) * 1000.0
+
+        if(float_shares[-1] == 'M'):
+            float_shares = float(float_shares[:-1]) * 1000000.0
+        elif(float_shares[-1] == 'B'):
+            float_shares = float(float_shares[:-1]) * 1000000000.0
+        elif(float_shares[-1] == 'T'):
+            float_shares = float(float_shares[:-1]) * 1000000000000.0
+        else:
+            float_shares = float(float_shares[:-1]) * 1000.0
     except TypeError:
         return 0.0
-    try:
-        short_percent = float(short_percent)
     except ValueError:
         return 0.0
+    short_percent = short_shares/float_shares * 100.0
     return short_percent
 
 def RunShortCheck(direc, company_csv):
@@ -56,5 +72,5 @@ if __name__ == "__main__":
     try:
         output_doc = hu.WriteDictToCSV(date_direc, data, output_csv)
         print(output_doc, "created.")
-    except IndexError:
+    except TypeError:
         print("No short opportunities found")
