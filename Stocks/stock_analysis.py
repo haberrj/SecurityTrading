@@ -103,9 +103,9 @@ def AnalyzeStocks(direc, company_csv):
     for symbol in companies: 
         i += 1
         sinfo.UpdateProgress(i/size, symbol)
-        if(symbol in written_values):
-            # print(symbol + " already found")
-            continue
+        # if(symbol in written_values):
+        #     # print(symbol + " already found")
+        #     continue
         if(str(symbol) == 'nan'):
             continue
         try:
