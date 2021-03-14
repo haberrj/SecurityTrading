@@ -37,8 +37,8 @@ def GetOtherCompanies():
 
 def MergeLists(sp500, nasdaq, dow, other):
     first_merge = sorted(np.unique(sp500 + nasdaq))
-    second_merge = sorted(np.unique(first_merge + dow))
-    final_merge = sorted(np.unique(second_merge + other))
+    # second_merge = sorted(np.unique(first_merge + dow))
+    final_merge = sorted(np.unique(first_merge + other)) # sorted(np.unique(second_merge + other))
     return final_merge
 
 def GetStatistics(symbol_direc, symbol):
@@ -69,7 +69,7 @@ def CreateDirectoryForSymbol(direc, symbol):
 
 def GetAllInfo(direc):
     sp500 = GetSP500Companies()
-    dow = GetDOWCompanies()
+    dow = "" # GetDOWCompanies()
     nasdaq = GetNasdaqCompanies()
     other = GetOtherCompanies()
     companies = MergeLists(sp500, nasdaq, dow, other)
