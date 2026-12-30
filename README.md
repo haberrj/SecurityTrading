@@ -1,6 +1,6 @@
 # SecurityTrading
 
-A weekly S&P 500 research dashboard. It runs the original earnings model alongside a five-year cash-flow model, archives each screen and ranks up to five qualifying companies. No brokerage connection, API key or AI subscription is required. The research notes are deterministic. Verify the investment case with the linked filings and earnings releases.
+**Securities Analysis** runs the original earnings model alongside a configurable cash-flow model, archives each screen and ranks up to five qualifying companies. The weekly comparison is separate from the forecast horizon and refresh schedule. No brokerage connection is needed. Verify the investment case with the linked filings and earnings releases.
 
 ## Start the website
 
@@ -34,6 +34,14 @@ Choose a signal or a segment of the distribution chart. Search by ticker, compan
 
 Open a company for its hypothesis, what could disprove it, conditional entry and reassessment levels, prior thesis, filing links, historical cash flows, projected cash flows and sensitivity grid. The hypotheses compare growth implied by the market price with cash generation supported by recent results. The sector questions identify what to investigate. They cannot establish a lasting competitive advantage or verify management guidance.
 
+### DCF settings
+
+Set a forecast of 1–30 whole years, an annual required return from 2.51% to 100% and a margin of safety from 0% to 99.99%. Rates accept two decimal places. Standard settings are 5 years, 10.5% and 25%. The return must exceed the bull case's perpetual growth. The original earnings model stays fixed.
+
+- **Recalculate** uses the selected snapshot, including its original cash flows, quality checks and historical membership. Prior comparisons use the same assumptions. **Show original** restores the archived version.
+- **Fetch fresh data** creates a dated report using the entered settings. **Save for Mondays** explicitly changes future scheduled defaults. Existing reports retain their original settings.
+- **Below DCF limit** filters for common-session closes below the chosen entry threshold, independently of earnings and quality checks. Review signals remain visible. CSV records the inputs. Change growth, required return and perpetual growth in a company's sensitivity table to explore uncertainty without affecting rankings.
+
 ### Original earnings test
 
 `Stocks/intrinsic_value.py` preserves the original loop order and six-argument `CalculateIntrinsicValue` interface. The old CLI takes growth in percentage points. The web model takes a decimal growth rate `g`.
@@ -54,13 +62,13 @@ The base forecast averages the two-year annualized change in cash per share and 
 
 | Assumption | Bear | Base | Bull |
 |---|---:|---:|---:|
-| Annual growth for years 1–5 | Base − 4 points | Company forecast | Base + 4 points |
+| Annual growth for years 1–N | Base − 4 points | Company forecast | Base + 4 points |
 | Perpetual growth | 1% | 2% | 2.5% |
-| Equity discount rate | 10.5% | 10.5% | 10.5% |
+| Equity discount rate | Selected return | Selected return | Selected return |
 
-Sum the five discounted per-share cash flows and the discounted terminal value `CF5 × (1 + terminal growth) / (return − terminal growth)`. The DCF entry limit is **75% of base value**. Sensitivity varies the required return by one point and operating growth by two points either side of base. Implied growth solves the same model for the observed price, bounded between −90% and 100%.
+Sum N discounted per-share cash flows and the discounted terminal value `CF_N × (1 + terminal growth) / (return − terminal growth)`. The DCF limit is `base value × (1 − required margin)`. Sensitivity varies the return by one point and operating growth by two points either side of base. The lower rate moves halfway toward perpetual growth when necessary to stay valid. Implied growth solves the same model for the observed price, bounded between −90% and 100%.
 
-Safety margin is `1 − price / fair value`. Upside is `fair value / price − 1`. The annualized estimate assumes convergence to today's base value over five years, excluding dividends. Assess the thesis over three to five years. No position sizes or holdings are assumed.
+Safety margin is `1 − price / fair value`. Upside is `fair value / price − 1`. Annualized estimates assume convergence to today's base value over the selected period, excluding dividends.
 
 ### Combined signals and ranking
 
@@ -110,7 +118,10 @@ The offline suite exercises valuations, malformed and partial feeds, a simulated
 | `GET /api/status` | Progress, archive IDs, next schedule and errors |
 | `GET /api/reports/{id}` | Screener and rankings. ID 0 is a transient preview |
 | `GET /api/reports/{id}/{symbol}` | Full model, thesis and sources |
-| `POST /api/refresh` | Start a run with the `X-Research: refresh` header |
+| `POST /api/refresh` | Start a run with the `X-Research: refresh` header and an optional settings body |
+| `PUT /api/settings/dcf` | Save defaults with `X-Research: settings` |
+
+Both completed report endpoints accept a scenario such as `?years=8&required_return=0.0975&margin_of_safety=0.1865`. Send the same fields as a JSON object for writes. Omitting all parameters reads the original. The product rename keeps existing routes, archive IDs, saved tickers and Git branch compatible.
 
 The previous CSV scripts are preserved. See [the historical instructions](LEGACY.md), `Dockerfile.legacy` and `requirements-legacy.txt`. Those dependencies and data endpoints are historical and are not needed by the website.
 

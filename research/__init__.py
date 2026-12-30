@@ -1,1 +1,1 @@
-"""SecurityTrading weekly equity research."""
+"""SecurityTrading Securities Analysis."""

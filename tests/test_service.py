@@ -65,7 +65,7 @@ class ArchiveTests(TestCase):
         self.assertEqual(self.archive.index()[0]["id"], last)
 
     def test_catchup_and_restart(self):
-        def simulated(now, progress, on_row):
+        def simulated(now, progress, on_row, settings):
             return [company()], SESSION
 
         service = Service(self.archive, fetch=simulated)
@@ -80,7 +80,7 @@ class ArchiveTests(TestCase):
     def test_api_while_in_progress_and_after_publication(self):
         arrived, release = Event(), Event()
 
-        def delayed(now, progress, on_row):
+        def delayed(now, progress, on_row, settings):
             on_row(company(), SESSION)
             progress(3, 10)
             arrived.set()

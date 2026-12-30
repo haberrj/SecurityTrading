@@ -1,4 +1,19 @@
-import { icon, esc, num, money, pct, compact, date, tone, badge, metric, star, spark } from './ui.js';
+import {
+  icon,
+  esc,
+  num,
+  money,
+  pct,
+  compact,
+  date,
+  tone,
+  badge,
+  metric,
+  star,
+  spark,
+  assumptionPct,
+  assumptionSummary,
+} from './ui.js';
 
 function link(url, label) {
   return /^https?:\/\//i.test(url || '')
@@ -86,7 +101,7 @@ function cashFlows(r) {
   if (!x) return fundamentals;
   const cases = ['bear', 'base', 'bull'];
   const cash = group(
-    'Five-year discounted cash flow',
+    `${r.assumptions.years}-year discounted cash flow`,
     `
     <p>Normalized equity cash flow assumes zero net new borrowing. Median annual cash after capex of $${num(x.normalized, 0)} divided by ${num(r.shares, 0)} diluted shares gives <b>${money(x.cash)} per share</b>. No second debt adjustment.</p>
     <p>Two-year cash flow per share growth was ${pct(x.trend)} and trailing revenue growth was ${pct(r.revenue_growth)}. Each available input is limited to −10% through 12%. The average is capped at −5% through 10%, giving ${pct(x.base.growth)} annual base growth.</p>
@@ -99,7 +114,7 @@ function cashFlows(r) {
         money(y.pv),
       ]),
     )}
-    <p>At a ${pct(x.base.rate)} equity return, each factor equals 1 ÷ (1 + return)ⁿ. Terminal value equals year-five flow × (1 + perpetual growth) ÷ (return − perpetual growth).</p>
+    <p>At a required return of ${assumptionPct(x.base.rate)}, each factor equals 1 ÷ (1 + return)ⁿ. Terminal value equals year ${r.assumptions.years} flow × (1 + perpetual growth) ÷ (return − perpetual growth).</p>
     ${matrix(
       ['Scenario', 'Growth', 'Perpetual', 'Terminal', 'PV terminal', 'Fair value'],
       cases.map((c) => [
@@ -111,15 +126,62 @@ function cashFlows(r) {
         money(x[c].fair),
       ]),
     )}
-    <p>Base value equals ${money(x.base.fair - x.base.terminal_pv)} in discounted flows plus ${money(x.base.terminal_pv)} in discounted terminal value. With a 25% cushion the DCF limit is <b>${money(x.base.threshold)}</b>.</p>
+    <p>Base value equals ${money(x.base.fair - x.base.terminal_pv)} in discounted flows plus ${money(x.base.terminal_pv)} in discounted terminal value. With a ${assumptionPct(r.assumptions.margin_of_safety)} cushion the DCF limit is <b>${money(x.base.threshold)}</b>.</p>
     <h3>Sensitivity to return and growth</h3>
-    ${matrix(
-      ['Return ↓ / growth →', ...[-0.02, 0, 0.02].map((v) => pct(x.base.growth + v))],
-      x.sensitivity.map((s) => [pct(s.rate), ...s.values.map(money)]),
-    )}
-    <p>Perpetual growth stays at 2% for this grid. Values are per share. All calculations use unrounded inputs.</p>`,
+    <div id="sensitivity" class="dcf-fields">
+      ${[
+        ['Growth', x.base.growth, -50, 50],
+        ['Return', x.base.rate, 0.01, 100],
+        ['Perpetual', x.base.terminal_growth, -10, 10],
+      ]
+        .map(
+          ([label, v, min, max]) =>
+            `<label>${label}<span><input type="number" step="any" min="${min}" max="${max}" required value="${v * 100}">%</span></label>`,
+        )
+        .join('')}
+    </div>
+    <div id="sensitivity-results" aria-live="polite"></div>
+    <p>Each cell estimates value per share. Small changes near the perpetual growth rate can produce extreme estimates. These scenarios leave the screen unchanged.</p>`,
   );
   return cash + fundamentals;
+}
+
+export function sensitivity(row) {
+  const form = document.querySelector('#sensitivity');
+  if (!form) return;
+  const fields = [...form.querySelectorAll('input')],
+    out = document.querySelector('#sensitivity-results');
+  form.oninput = () => {
+    const [growth, rate, terminal] = fields.map((el) => el.valueAsNumber / 100);
+    if (fields.some((el) => !el.validity.valid) || rate <= terminal) {
+      out.textContent = 'Check the ranges. The required return must exceed perpetual growth.';
+      return;
+    }
+    const rates = [
+      rate - 0.01 > terminal + 1e-10 && rate > 0.01 ? rate - 0.01 : (Math.max(0, terminal) + rate) / 2,
+      rate,
+      rate + 0.01,
+    ];
+    const growths = [growth - 0.02, growth, growth + 0.02];
+    const values = rates.map((discount) =>
+      growths.map((g) => {
+        let flow = row.dcf.cash,
+          pv = 0;
+        for (let year = 1; year <= row.assumptions.years; year++) {
+          flow *= (1 + g) / (1 + discount);
+          pv += flow;
+        }
+        return pv + (flow * (1 + terminal)) / (discount - terminal);
+      }),
+    );
+    out.innerHTML =
+      matrix(
+        ['Return ↓ / growth →', ...growths.map(assumptionPct)],
+        values.map((v, i) => [assumptionPct(rates[i]), ...v.map(money)]),
+      ) +
+      `<p>Central estimate <b>${money(values[1][1])}</b> · DCF limit ${money(values[1][1] * (1 - row.assumptions.margin_of_safety))}</p>`;
+  };
+  form.oninput();
 }
 
 function sources(r) {
@@ -154,8 +216,8 @@ export function researchNote(r, saved) {
     }
     <div class="metrics levels">${metric('Entry limit', money(r.entry))}${metric('Legacy limit', money(r.legacy?.threshold))}${metric('DCF limit', money(x?.base.threshold))}
       ${metric('Bear', money(x?.bear.fair))}${metric('Base', money(x?.base.fair))}${metric('Bull', money(x?.bull.fair))}
-      ${metric('Safety margin', pct(r.mos))}${metric('Upside', pct(r.upside, true))}${metric('5Y annualized¹', pct(r.annualized, true))}
-    </div><p class="fine">¹ Price return if the share converges to today’s base value over five years. Dividends excluded. Trailing yield ${pct(r.yield_rate)}.</p>
+      ${metric('Safety margin', pct(r.mos))}${metric('Upside', pct(r.upside, true))}${metric(`${r.assumptions.years}Y annualized¹`, pct(r.annualized, true))}
+    </div><p class="fine"><b>DCF · ${assumptionSummary(r.assumptions)}</b><br>¹ Annualized price return if the share reaches the base value over the forecast period. Dividends excluded. Trailing yield ${pct(r.yield_rate)}.</p>
     ${r.cautions.length ? '<p class="warning">' + r.cautions.map(esc).join(' ') + '</p>' : ''}
     <h3>${r.issues.length ? 'Data review' : 'Investment hypothesis'}</h3>
     <p>${esc(n.hypothesis)}</p><p>${esc(n.evidence)}</p>
@@ -166,12 +228,13 @@ export function researchNote(r, saved) {
     ${legacy(r)}${cashFlows(r)}${sources(r)}`;
 }
 
-export const methodology = `
+export const methodology = (s) => `
   <h2>How to read this screen</h2>
   <p>Each run refreshes the <a href="https://github.com/datasets/s-and-p-500-companies" target="_blank" rel="noopener">S&amp;P 500 constituent list</a>. Share classes are separate. We use completed USD closes from Yahoo Finance, Finviz estimates and operating results from SEC filings. The dated snapshot stays fixed between runs.</p>
   <h3>Two independent entry tests</h3>
   <p><b>Original earnings screen.</b> Use the lower of trailing P/E and twice the five-year analyst EPS growth in percentage points. Multiply this by diluted trailing EPS grown for four years. Discount four years at 10% and retain 95%. A lower market price signals Buy, a higher one Sell, equality Hold.</p>
-  <p><b>Cash-flow check.</b> Forecast five years of normalized cash available to equity per diluted share, assuming flat net borrowing. Discount at 10.5%, assume 2% perpetual growth for a mature business, and require a 25% margin of safety. Bear and bull cases shift operating growth by four points and terminal growth to 1% and 2.5%.</p>
+  <p><b>Cash-flow check.</b> The ${s.years}-year forecast uses normalized cash available to equity per diluted share, assuming flat net borrowing. Discount at ${assumptionPct(s.required_return)}, assume 2% perpetual growth for a mature business, and require a ${assumptionPct(s.margin_of_safety)} margin of safety. Bear and bull cases shift operating growth by four points and terminal growth to 1% and 2.5%.</p>
+  <p><b>Below DCF limit</b> shows stocks whose closing price on the report date is below base value × (1 − required margin). Some matches may fail the earnings or data checks. The signals still reflect those checks. Previous-week comparisons use the same DCF settings for both weeks.</p>
   <p>The lower entry limit applies to this snapshot. P/E changes with price. Recalculate both limits before acting. Safety margin equals 1 − price ÷ base value. Upside equals base value ÷ price − 1. Rounding is for display only.</p>
   <h3>Combined signals</h3>
   ${[

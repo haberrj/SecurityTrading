@@ -14,7 +14,8 @@ import {
   spark,
   ring,
 } from './ui.js';
-import { researchNote, methodology } from './detail.js';
+import { researchNote, methodology, sensitivity } from './detail.js';
+import { setupDCF } from './dcf.js';
 
 const size = 25;
 const filters = ['All', ...actions, 'Sleepers', 'Dividends'];
@@ -36,6 +37,8 @@ let report,
   dir = 1,
   page = 1,
   savedOnly = false,
+  dcfOnly = false,
+  followRefresh = false,
   feature = 0;
 let saved = new Set(),
   requestId = 0,
@@ -49,8 +52,19 @@ $('#saved-count').textContent = saved.size;
 
 async function get(path, options) {
   const res = await fetch('/api/' + path, options);
-  if (!res.ok) throw new Error((await res.json()).detail || 'Request failed');
+  if (!res.ok) {
+    const { detail } = await res.json();
+    throw new Error(Array.isArray(detail) ? detail.map((e) => e.msg).join(' ') : detail || 'Request failed');
+  }
   return res.json();
+}
+const scenarioQuery = (settings) => (settings ? '?' + new URLSearchParams(settings) : '');
+function submit(path, method, action, settings) {
+  return get(path, {
+    method,
+    headers: { 'X-Research': action, 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  });
 }
 function message(text) {
   $('#banner').hidden = !text;
@@ -67,7 +81,7 @@ function overview() {
     ? r.picks.map((s) => r.rows.find((x) => x.symbol === s))
     : watches.slice(0, 5);
   const pick = shortlist[feature] || shortlist[0];
-  const title = r.provisional ? 'Screen in progress' : r.picks.length ? 'Weekly picks' : 'No qualifying buys';
+  const title = r.provisional ? 'Screen in progress' : r.picks.length ? 'Top picks' : 'No qualifying buys';
   const controls =
     shortlist.length > 1
       ? `<div class="pager">
@@ -131,10 +145,11 @@ function matches(r, filter) {
   if (filter === 'Dividends') return r.income_pick;
   return r.action === filter;
 }
-function pool() {
+function pool(only = dcfOnly) {
   const q = $('#query').value.toLowerCase().trim();
   return report.rows.filter(
     (r) =>
+      (!only || r.below_dcf_limit) &&
       (!savedOnly || saved.has(r.symbol)) &&
       (!$('#sector').value || $('#sector').value === r.sector) &&
       [r.name, r.symbol, r.industry].some((t) => t.toLowerCase().includes(q)),
@@ -144,7 +159,10 @@ function filtered() {
   const rows = pool().filter((r) => matches(r, tab));
   const order = (r) =>
     report.picks.includes(r.symbol) ? report.picks.indexOf(r.symbol) : 5 + actions.indexOf(r.action);
-  const key = sortKey || (tab === 'Dividends' ? 'yield_rate' : tab === 'Sleepers' ? 'mos' : '');
+  const key =
+    sortKey === 'entry' && dcfOnly
+      ? 'threshold'
+      : sortKey || (tab === 'Dividends' ? 'yield_rate' : tab === 'Sleepers' ? 'mos' : '');
   function compare(a, b) {
     if (!key) return order(a) - order(b) || (b.mos ?? -Infinity) - (a.mos ?? -Infinity);
     if (a[key] == null || b[key] == null) return (a[key] == null) - (b[key] == null);
@@ -162,6 +180,8 @@ function table() {
   page = Math.min(page, pages);
   $('#saved').setAttribute('aria-label', savedOnly ? 'Return to all research' : 'Show saved stocks');
   $('#table-title').textContent = savedOnly ? 'Saved stocks' : 'Stock screener';
+  $('#dcf-filter').setAttribute('aria-pressed', dcfOnly);
+  $('#dcf-count').textContent = pool(false).filter((r) => r.below_dcf_limit).length;
   $('#overview').hidden = savedOnly;
   $('#changes').hidden = savedOnly || !report.previous_session;
   $('#tabs').innerHTML = filters
@@ -172,7 +192,7 @@ function table() {
     .join('');
   $('#grid thead').innerHTML =
     '<tr>' +
-    Object.entries(headings)
+    Object.entries(dcfOnly ? { ...headings, entry: 'DCF limit' } : headings)
       .map(
         ([k, label]) =>
           `<th class="c-${k}" ${sortKey === k ? `aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : ''}>${
@@ -192,7 +212,7 @@ function table() {
     <td class="c-action">${badge(r.action)}</td>
     <td class="c-price">${money(r.price)}</td><td class="c-week_change ${tone(r.week_change)}">${pct(r.week_change, true)}</td>
     <td class="c-trend">${spark(r.trend)}</td>
-    <td class="c-entry">${money(r.entry)}</td><td class="c-fair">${money(r.fair)}</td>
+    <td class="c-entry">${money(dcfOnly ? r.threshold : r.entry)}</td><td class="c-fair">${money(r.fair)}</td>
     <td class="c-mos ${tone(r.mos)}">${pct(r.mos)}</td><td class="c-yield_rate">${pct(r.yield_rate)}</td>
     <td>${icon('right')}</td></tr>`,
     )
@@ -222,6 +242,7 @@ function select(filter = 'All') {
 }
 function workspace(only) {
   savedOnly = only;
+  dcfOnly = false;
   $('#home').setAttribute('aria-pressed', !only);
   $('#saved').setAttribute('aria-pressed', only);
   $('#query').value = '';
@@ -245,8 +266,10 @@ function download() {
     'entry',
     'fair',
     'threshold',
+    'below_dcf_limit',
     'mos',
     'upside',
+    'annualized',
     'yield_rate',
     'payout',
     'cash_payout',
@@ -262,12 +285,17 @@ function download() {
     if (typeof value !== 'number' && /^[\s]*[-+=@]/.test(v)) v = "'" + v;
     return '"' + v.replaceAll('"', '""') + '"';
   };
-  const lines = [fields.concat('legacy_signal', 'legacy_threshold').join(',')];
+  const { years, required_return, margin_of_safety } = report.assumptions;
+  const lines = [
+    fields
+      .concat('legacy_signal', 'legacy_threshold', 'dcf_years', 'dcf_required_return', 'dcf_margin_of_safety')
+      .join(','),
+  ];
   for (const r of filtered())
     lines.push(
       fields
         .map((k) => r[k])
-        .concat(r.legacy?.signal, r.legacy?.threshold)
+        .concat(r.legacy?.signal, r.legacy?.threshold, years, required_return, margin_of_safety)
         .map(quote)
         .join(','),
     );
@@ -285,14 +313,19 @@ function dialog(title, html) {
 }
 function methods() {
   noteId++;
-  dialog('Methodology', methodology);
+  const settings = report?.assumptions || status?.active || status?.defaults;
+  dialog('Methodology', settings ? methodology(settings) : 'Loading assumptions…');
 }
 async function openNote(symbol) {
   const id = ++noteId;
   dialog(symbol, '<p>Loading research…</p>');
   try {
-    const data = await get(`reports/${report.id}/${encodeURIComponent(symbol)}`);
-    if (id === noteId) dialog('Research note', researchNote(data, saved.has(symbol)));
+    const query = scenarioQuery(report.original_assumptions ? report.assumptions : null);
+    const data = await get(`reports/${report.id}/${encodeURIComponent(symbol)}${query}`);
+    if (id === noteId) {
+      dialog('Research note', researchNote(data, saved.has(symbol)));
+      sensitivity(data);
+    }
   } catch (e) {
     if (id === noteId) dialog(symbol, esc(e.message));
   }
@@ -322,6 +355,7 @@ document.addEventListener('click', (e) => {
     if (el.closest('#mix')) {
       $('#query').value = '';
       $('#sector').value = '';
+      dcfOnly = false;
     }
     select(d.filter);
     if (el.closest('#mix')) $('#screener').scrollIntoView();
@@ -341,6 +375,10 @@ $('#home').onclick = () => workspace(false);
 $('#saved').onclick = () => workspace(!savedOnly);
 $('#method').onclick = methods;
 $('#csv').onclick = download;
+$('#dcf-filter').onclick = () => {
+  dcfOnly = !dcfOnly;
+  select(tab);
+};
 $('#close').onclick = () => $('#drawer').close();
 $('#drawer').onclick = (e) => {
   if (e.target === $('#drawer') && e.clientX < $('#drawer').getBoundingClientRect().left)
@@ -352,17 +390,17 @@ $('#query').oninput = $('#sector').onchange = () => {
   table();
 };
 document.addEventListener('keydown', (e) => {
-  if (e.key === '/' && !$('#drawer').open && document.activeElement !== $('#query')) {
+  if (e.key === '/' && !$('dialog[open]') && document.activeElement !== $('#query')) {
     e.preventDefault();
     $('#query').focus();
   }
 });
 
-async function load(id) {
+async function load(id, settings) {
   const token = ++requestId;
-  const data = await get('reports/' + id);
+  const data = await get('reports/' + id + scenarioQuery(settings));
   if (token !== requestId) return;
-  if (id !== report?.id) {
+  if (id !== report?.id || settings || report?.original_assumptions) {
     page = 1;
     feature = 0;
   }
@@ -380,10 +418,14 @@ async function load(id) {
   $('#asof').textContent =
     `S&P 500 · ${date(data.session)} close · USD · ${data.modeled} of ${data.rows.length} fully screened`;
   $('#report').value = id;
+  updateDCF();
   overview();
   table();
 }
-$('#report').onchange = () => load(Number($('#report').value)).catch((e) => message(e.message));
+$('#report').onchange = $('#restore').onclick = () => {
+  followRefresh = false;
+  load(Number($('#report').value)).catch((e) => message(e.message));
+};
 
 async function poll() {
   if (polling) return;
@@ -392,7 +434,11 @@ async function poll() {
     const s = await get('status');
     const latest = s.reports[0]?.id;
     const updated = latest !== status?.reports[0]?.id;
-    const onLatest = !report || report.provisional || report.id === status?.reports[0]?.id;
+    const onLatest =
+      followRefresh ||
+      !report ||
+      report.provisional ||
+      (!report.original_assumptions && report.id === status?.reports[0]?.id);
     $('#run').disabled = s.running;
     $('#run').classList.toggle('running', s.running);
     $('#schedule').textContent = s.scheduled ? 'Mondays at 09:00 · Europe/Berlin' : 'Manual refresh';
@@ -419,23 +465,36 @@ async function poll() {
         ? '<h2>Collecting market data</h2><p>Prices, analyst estimates and SEC filings will appear as they arrive. You can leave this page open.</p>'
         : '<h2>No saved research yet</h2><p>Run a screen to fetch S&amp;P 500 companies and build the first report.</p>';
     }
+    if (!s.running) followRefresh = false;
     status = s;
+    updateDCF();
   } catch (e) {
     message(`Could not load research. ${e.message}`);
   } finally {
     polling = false;
   }
 }
-$('#run').onclick = async () => {
+async function startScreen(settings) {
   $('#run').disabled = true;
   try {
-    await get('refresh', { method: 'POST', headers: { 'X-Research': 'refresh' } });
+    await submit('refresh', 'POST', 'refresh', settings);
+    followRefresh = true;
     await poll();
   } catch (e) {
-    message(e.message);
-    $('#run').disabled = false;
+    $('#run').disabled = status.running;
+    throw e;
   }
-};
+}
+const updateDCF = setupDCF({
+  current: () => ({ report, status }),
+  recalculate: load,
+  refresh: startScreen,
+  save: async (settings) => {
+    status.defaults = await submit('settings/dcf', 'PUT', 'settings', settings);
+  },
+});
+$('#run').onclick = () =>
+  startScreen(report?.assumptions || status.defaults).catch((e) => message(e.message));
 await poll();
 setInterval(() => {
   if (!document.hidden) poll();

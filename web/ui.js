@@ -32,6 +32,9 @@ export const num = (v, d = 2) =>
 export const money = (v) => (v == null ? '—' : '$' + num(v));
 export const pct = (v, sign = false) =>
   v == null ? '—' : (v > 0 && sign ? '+' : '') + num(v * 100, 1) + '%';
+export const assumptionPct = (v) => (v * 100).toLocaleString('en-US', { maximumFractionDigits: 3 }) + '%';
+export const assumptionSummary = (s) =>
+  `${s.years} yr · ${assumptionPct(s.required_return)} return · ${assumptionPct(s.margin_of_safety)} margin`;
 export const compact = (v) =>
   v == null
     ? '—'

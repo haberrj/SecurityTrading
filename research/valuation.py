@@ -3,6 +3,8 @@
 from itertools import pairwise
 from statistics import median
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
 from Stocks.intrinsic_value import legacy
 
 from .filings import days
@@ -10,17 +12,59 @@ from .filings import days
 REQUIRED_RETURN = 0.105
 DISCOUNT_TO_VALUE = 0.25
 TERMINAL_GROWTH = 0.02
+BULL_TERMINAL_GROWTH = 0.025
 # If current P/E is the binding multiple, the original limit is a multiple of
 # price itself. Below this growth rate no price alone can produce a Buy.
 GROWTH_FLOOR = 1.10 / 0.95**0.25 - 1
 
 
-def forecast(cash, growth, rate=REQUIRED_RETURN, terminal_growth=TERMINAL_GROWTH):
-    """Five explicit annual FCFE/share flows and a perpetuity at t=5."""
-    if cash <= 0 or growth <= -1 or rate <= terminal_growth or terminal_growth <= -1:
+class DCFSettings(BaseModel):
+    """Rates are decimal fractions, with precision to one basis point."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+    years: int = Field(default=5, ge=1, le=30)
+    # The required return must exceed perpetual growth in all three cases.
+    required_return: float = Field(
+        default=REQUIRED_RETURN, gt=BULL_TERMINAL_GROWTH, le=1, multiple_of=0.0001
+    )
+    margin_of_safety: float = Field(default=DISCOUNT_TO_VALUE, ge=0, lt=1, multiple_of=0.0001)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_boolean(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("Expected a number")
+        return value
+
+    @property
+    def period(self):
+        return f"{self.years} year" + ("s" if self.years != 1 else "")
+
+
+DEFAULT = DCFSettings()
+
+
+def forecast(
+    cash,
+    growth,
+    rate=REQUIRED_RETURN,
+    terminal_growth=TERMINAL_GROWTH,
+    *,
+    horizon=DEFAULT.years,
+    margin=DISCOUNT_TO_VALUE,
+):
+    """Annual FCFE/share flows followed by a perpetuity at the forecast horizon."""
+    if (
+        cash <= 0
+        or growth <= -1
+        or rate <= terminal_growth
+        or terminal_growth <= -1
+        or horizon < 1
+        or not 0 <= margin < 1
+    ):
         raise ValueError("Invalid cash-flow assumptions")
     years = []
-    for year in range(1, 6):
+    for year in range(1, horizon + 1):
         flow = cash * (1 + growth) ** year
         factor = (1 + rate) ** -year
         years.append(dict(year=year, cash=flow, factor=factor, pv=flow * factor))
@@ -35,17 +79,20 @@ def forecast(cash, growth, rate=REQUIRED_RETURN, terminal_growth=TERMINAL_GROWTH
         terminal=terminal,
         terminal_pv=terminal_pv,
         fair=fair,
-        threshold=(1 - DISCOUNT_TO_VALUE) * fair,
+        threshold=(1 - margin) * fair,
     )
 
 
-def implied_growth(cash, price):
+def implied_growth(cash, price, settings=DEFAULT):
+    def value(growth):
+        return forecast(cash, growth, settings.required_return, horizon=settings.years)["fair"]
+
     low, high = -0.90, 1.0
-    if not forecast(cash, low)["fair"] <= price <= forecast(cash, high)["fair"]:
+    if not value(low) <= price <= value(high):
         return None
     for _ in range(45):
         mid = (low + high) / 2
-        if forecast(cash, mid)["fair"] < price:
+        if value(mid) < price:
             low = mid
         else:
             high = mid
@@ -68,7 +115,7 @@ def check_share_units(row):
     return None
 
 
-def dcf(row):
+def dcf(row, settings=DEFAULT):
     years = row.get("financials", [])
     shares = row.get("shares")
     if row["sector"] in ("Financials", "Real Estate"):
@@ -99,27 +146,37 @@ def dcf(row):
     if not drivers:
         return None, "No usable operating growth evidence."
     growth = min(0.10, max(-0.05, sum(drivers) / len(drivers)))
-    base = forecast(cash, growth)
-    sensitivity = [
-        dict(
-            rate=r, values=[forecast(cash, growth + delta, r)["fair"] for delta in (-0.02, 0, 0.02)]
+    return project(cash, growth, normalized, trend, row.get("price"), settings), None
+
+
+def project(cash, growth, normalized, trend, price, settings):
+    rate = settings.required_return
+
+    def scenario(g, discount=rate, terminal=TERMINAL_GROWTH):
+        return forecast(
+            cash, g, discount, terminal, horizon=settings.years, margin=settings.margin_of_safety
         )
-        for r in (0.095, REQUIRED_RETURN, 0.115)
+
+    base = scenario(growth)
+    # At low required returns a full point down can invalidate the perpetuity.
+    lower = rate - 0.01 if rate > 0.03 else (rate + TERMINAL_GROWTH) / 2
+    sensitivity = [
+        dict(rate=r, values=[scenario(growth + delta, r)["fair"] for delta in (-0.02, 0, 0.02)])
+        for r in (lower, rate, rate + 0.01)
     ]
-    price = row.get("price")
     return dict(
         normalized=normalized,
         cash=cash,
         trend=trend,
-        implied=implied_growth(cash, price) if price else None,
+        implied=implied_growth(cash, price, settings) if price else None,
         sensitivity=sensitivity,
-        bear=forecast(cash, growth - 0.04, terminal_growth=0.01),
+        bear=scenario(growth - 0.04, terminal=0.01),
         base=base,
-        bull=forecast(cash, growth + 0.04, terminal_growth=0.025),
-    ), None
+        bull=scenario(growth + 0.04, terminal=BULL_TERMINAL_GROWTH),
+    )
 
 
-def analyze(raw, session):
+def analyze(raw, session, settings=DEFAULT):
     row = raw.copy()
     issues = list(row.get("issues", []))
     cautions = []
@@ -146,7 +203,7 @@ def analyze(raw, session):
     if not statement or days(statement, session) > 155 or row.get("newer_eps"):
         issues.append("Cash-flow data may be out of date.")
     share_issue = check_share_units(row)
-    model, issue = (None, share_issue) if share_issue else dcf(row)
+    model, issue = (None, share_issue) if share_issue else dcf(row, settings)
     if issue:
         issues.append(issue)
     ttm, income, shares = (row.get(k) for k in ("ttm_fcf", "ttm_income", "shares"))
@@ -198,16 +255,32 @@ def analyze(raw, session):
         payout=payout,
         cash_payout=cash_payout,
         yield_rate=dividend / price if dividend is not None and price else None,
-        action="Review",
-        entry=None,
-        mos=None,
-        upside=None,
-        annualized=None,
     )
+    return classify(row, settings)
+
+
+def revalue(stored, settings):
+    """Use only the original snapshot's normalized inputs and data-quality checks."""
+    row = {k: v for k, v in stored.items() if k not in ("previous", "score", "note")}
+    x = row["dcf"]
+    if x:
+        row["dcf"] = project(
+            x["cash"], x["base"]["growth"], x["normalized"], x["trend"], row.get("price"), settings
+        )
+    return classify(row, settings)
+
+
+def classify(row, settings):
+    model, earnings, price = row["dcf"], row["legacy"], row.get("price")
+    issues, cautions = row["issues"], row["cautions"]
+    conversion, payout, cash_payout = row["conversion"], row["payout"], row["cash_payout"]
+    row.update(action="Review", entry=None, mos=None, upside=None, annualized=None)
     if model and price:
         fair = model["base"]["fair"]
         row.update(
-            mos=1 - price / fair, upside=fair / price - 1, annualized=(fair / price) ** 0.2 - 1
+            mos=1 - price / fair,
+            upside=fair / price - 1,
+            annualized=(fair / price) ** (1 / settings.years) - 1,
         )
     if not issues:
         row["entry"] = min(earnings["threshold"], model["base"]["threshold"])

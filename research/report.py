@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from .valuation import analyze
+from .valuation import DEFAULT, analyze, revalue
 
 # Prompts for reading the linked filings, not assertions about individual issuers.
 CHECKS = {
@@ -60,7 +60,7 @@ CHECKS = {
 }
 
 
-def note(row):
+def note(row, settings=DEFAULT):
     """State the evidence and what would disprove the screen, even for empty results."""
     name, industry = row["name"], row["industry"]
     if row["issues"]:
@@ -86,7 +86,7 @@ def note(row):
         )
         hypothesis = (
             f"At ${row['price']:.2f}, {row['symbol']} needs {implied:.1%} annual cash-flow growth "
-            f"for five years, {direction} the {base['growth']:.1%} base case. "
+            f"for {settings.period}, {direction} the {base['growth']:.1%} base case. "
         )
     else:
         hypothesis = f"{row['symbol']} is outside the implied-growth search range. "
@@ -130,7 +130,8 @@ def note(row):
     cheap = row["price"] < base["threshold"]
     if agree != cheap:
         conflict = (
-            "Only the earnings test clears. The cash-flow value lacks a 25% cushion."
+            f"Only the earnings test clears. The price must be below the DCF limit of ${base['threshold']:.2f} "
+            f"with the selected {settings.margin_of_safety:.2%} margin."
             if agree
             else "Only cash flow clears. The growth-capped earnings multiple limits the entry price."
         )
@@ -155,7 +156,9 @@ def note(row):
         )
     else:
         plan += f" Recheck both tests below the current ${row['entry']:.2f} limit."
-    plan += f" Over 3–5 years, reassess at ${base['fair']:.2f} or sooner if the thesis breaks."
+    plan += (
+        f" Over {settings.period}, reassess at ${base['fair']:.2f} or sooner if the thesis breaks."
+    )
     return dict(hypothesis=hypothesis, evidence=evidence, test=test, plan=plan, agreement=conflict)
 
 
@@ -179,12 +182,18 @@ def rank(rows):
     return picks
 
 
-def build(observations, session, previous=None):
-    rows = [analyze(raw, session) for raw in observations]
+def build(observations, session, previous=None, settings=DEFAULT, *, replay=False):
+    # Compare both periods with the same assumptions, without changing either archive.
+    if previous and previous.get("assumptions", DEFAULT.model_dump()) != settings.model_dump():
+        previous = build(previous["rows"], previous["session"], settings=settings, replay=True)
+    if replay:
+        rows = [revalue(row, settings) for row in observations]
+    else:
+        rows = [analyze(raw, session, settings) for raw in observations]
     picks = rank(rows)
     before = {r["symbol"]: r for r in previous["rows"]} if previous else {}
     for row in rows:
-        row["note"] = note(row)
+        row["note"] = note(row, settings)
         old = before.get(row["symbol"])
         if old:
             row["previous"] = dict(
@@ -209,6 +218,7 @@ def build(observations, session, previous=None):
     ]
     return dict(
         session=session,
+        assumptions=settings.model_dump(),
         rows=rows,
         picks=picks,
         prior_picks=previous_picks,

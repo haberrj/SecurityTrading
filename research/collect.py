@@ -7,12 +7,12 @@ from .filings import days, extract, results_filing
 from .market import NY, history, snapshot
 from .network import HTTP, UNIVERSE, chart_url, facts_url, members, snapshot_url
 from .report import rank
-from .valuation import analyze
+from .valuation import DEFAULT, analyze
 
 log = logging.getLogger(__name__)
 
 
-def collect(now, progress, client=None, on_row=None):
+def collect(now, progress, client=None, on_row=None, settings=DEFAULT):
     client = client or HTTP()
     companies = members(client.get(UNIVERSE))
     groups = {}
@@ -75,7 +75,7 @@ def collect(now, progress, client=None, on_row=None):
         )
     # Optional primary-source reading for the shortlist only. A missing exhibit
     # must neither change a valuation nor mutate a provisional row being read.
-    picks = rank([analyze(row, session) for row in companies])
+    picks = rank([analyze(row, session, settings) for row in companies])
     for i, row in enumerate(companies):
         if row["symbol"] in picks:
             cik = row["cik"]
