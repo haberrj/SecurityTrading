@@ -37,7 +37,7 @@ def stamp(value):
     return int(dt.timestamp())
 
 
-def remote(url, headers=None, params=None, payload=None):
+def remote(url, headers=None, params=None, payload=None, timeout=None):
     target = urlsplit(url)
     if target.scheme != "https" or not target.netloc or target.username or target.password:
         raise ValueError("HTTPS provider endpoint required")
@@ -47,7 +47,7 @@ def remote(url, headers=None, params=None, payload=None):
         params=params,
         json=payload,
         headers=headers,
-        timeout=float(os.getenv("PROVIDER_TIMEOUT", "20")),
+        timeout=timeout or float(os.getenv("PROVIDER_TIMEOUT", "20")),
         trust_env=False,
     ) as response:
         response.raise_for_status()
@@ -79,7 +79,7 @@ def listings(items):
         sid = item["security_id"]
         symbol = item["symbol"]
         kind = item.get("instrument")
-        if kind not in {"equity", "etf"}:
+        if kind not in {"equity", "etf"} or item.get("listing_status", "active") != "active":
             continue
         if not sid or not re.fullmatch(SYMBOL, symbol):
             raise ValueError("Invalid security")
@@ -89,6 +89,8 @@ def listings(items):
             raise ValueError("Use exchange-qualified symbols")
         symbols[symbol] = sid
         old = by_id.get(sid, {})
+        if old and (old["currency"] != item["currency"] or old.get("asof") != item.get("asof")):
+            raise ValueError("Incompatible overlapping listings")
         row = {**old, **item}
         row["universes"] = sorted(set(old.get("universes", []) + item["universes"]))
         row.setdefault("issues", [])
@@ -113,7 +115,14 @@ def licensed_screen(now, progress, on_row, fetch=provider):
         if page["session"] != session or session > now.date().isoformat():
             raise ValueError("Mixed or future session")
         for r in page["items"]:
-            if stamp(r["asof"]) > cutoff or any(d > session for d, _ in r.get("history", [])):
+            if (
+                stamp(r["asof"]) > cutoff
+                or any(d > session for d, _ in r.get("history", []))
+                or (r.get("close_date") or "") > session
+                or any(
+                    (f.get("filed") or "") > now.date().isoformat() for f in r.get("filings", [])
+                )
+            ):
                 raise ValueError("Future market input")
             rows.append(r)
         progress(len(rows), page["total"])
@@ -161,6 +170,8 @@ class FeedStore:
             CREATE TABLE IF NOT EXISTS events(source TEXT, external_id TEXT, symbol TEXT,
                published INTEGER, retrieved INTEGER, payload TEXT, PRIMARY KEY(source,external_id,retrieved));
             CREATE INDEX IF NOT EXISTS event_lookup ON events(symbol,retrieved);
+            CREATE TABLE IF NOT EXISTS sources(name TEXT PRIMARY KEY, refreshed INTEGER,
+              failure TEXT, count INTEGER, calls INTEGER, cost REAL);
             CREATE TABLE IF NOT EXISTS jobs(name TEXT PRIMARY KEY, started INTEGER DEFAULT 0,
                lease INTEGER DEFAULT 0, success INTEGER DEFAULT 0, due INTEGER DEFAULT 0,
                attempts INTEGER DEFAULT 0, error TEXT, stage TEXT, cost REAL DEFAULT 0);
@@ -217,6 +228,7 @@ class FeedStore:
                 key = str(item["id"]) + "@" + symbol
                 if item.get("date"):
                     datetime.fromisoformat(item["date"])
+                item = dict(item, summary=event_summary(item))
                 body = json.dumps(item, sort_keys=True, allow_nan=False)
                 prev = db.execute(
                     """SELECT payload FROM events WHERE source=? AND external_id=?
@@ -225,12 +237,40 @@ class FeedStore:
                 ).fetchone()
                 if prev and prev[0] == body:
                     continue
+                if prev:
+                    prior = db.execute(
+                        "SELECT max(retrieved) FROM events WHERE source=? AND external_id=?",
+                        (source, key),
+                    ).fetchone()[0]
+                    if prior >= now:
+                        raise ValueError("Conflicting simultaneous revisions")
                 db.execute(
                     "INSERT INTO events VALUES(?,?,?,?,?,?)",
                     (source, key, symbol, published, now, body),
                 )
                 changes += 1
         return changes
+
+    def source(self, name, fetch, cost=0):
+        error = None
+        count = 0
+        try:
+            count = self.ingest(name, fetch(), int(time.time()))
+        except Exception as exc:
+            error = type(exc).__name__
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                """INSERT INTO sources VALUES (?,?,?,?,1,?) ON CONFLICT(name)
+              DO UPDATE SET refreshed=CASE WHEN excluded.failure IS NULL THEN excluded.refreshed ELSE sources.refreshed END,
+              failure=excluded.failure,count=excluded.count,calls=sources.calls+1,cost=sources.cost+excluded.cost""",
+                (name, 0 if error else int(time.time()), error, count, cost),
+            )
+        return error
+
+    def providers(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute("SELECT * FROM sources")]
 
     def history(self, asof=None, symbol=None):
         when = int(time.time()) if asof is None else asof
@@ -250,6 +290,26 @@ class FeedStore:
         with closing(sqlite3.connect(self.path)) as db:
             db.row_factory = sqlite3.Row
             return {r["name"]: dict(r) for r in db.execute("SELECT * FROM jobs")}
+
+
+def event_summary(item):
+    """Source-bound summaries are regenerated on every correction without model calls."""
+    data = [item["symbol"], item["kind"], item.get("date", item["published"][:10])]
+    for field in (
+        "amount",
+        "currency",
+        "ratio",
+        "settlement",
+        "successor",
+        "transaction",
+        "quantity",
+        "price",
+    ):
+        if item.get(field) is not None:
+            data.append(f"{field} {item[field]}")
+    if item.get("cancelled"):
+        data.append("withdrawn")
+    return " · ".join(data)
 
 
 def rss(payload, symbol, kind):
@@ -285,13 +345,69 @@ def sec_events(submission, symbol):
         )
 
 
+def ownership(payload, filing):
+    root = fromstring(payload)
+    issuer = root.findtext("issuer/issuerTradingSymbol", "").upper().replace("-", ".")
+    if issuer != filing["symbol"]:
+        return
+    for i, tx in enumerate(root.findall(".//nonDerivativeTransaction")):
+        day = tx.findtext("transactionDate/value")
+        code = tx.findtext("transactionCoding/transactionCode")
+        shares = tx.findtext("transactionAmounts/transactionShares/value")
+        if not day or not code or not shares:
+            continue
+        yield dict(
+            filing,
+            id=f"{filing['id']}-{i}",
+            date=day,
+            transaction=code,
+            quantity=shares,
+            price=tx.findtext("transactionAmounts/transactionPricePerShare/value"),
+        )
+
+
+def insider_batch(store, client, now):
+    """Fetch a bounded batch of newly indexed, non-derivative Form 4 transactions."""
+    events = store.history(now)
+    known = {e["url"] for e in events if e["source"] == "Ownership"}
+    limit = int(os.getenv("OWNERSHIP_BATCH", "5"))
+    for e in events:
+        if limit <= 0:
+            break
+        if (
+            e["source"] != "EDGAR"
+            or e["kind"] != "insider"
+            or e["url"] in known
+            or not e["title"].startswith("4")
+        ):
+            continue
+        url = re.sub(r"/xsl[^/]+/", "/", e["url"])
+        if not re.fullmatch(r"https://www\.sec\.gov/Archives/edgar/data/\d+/\d+/[\w.-]+\.xml", url):
+            continue
+        limit -= 1
+        yield from ownership(client.get(url), e)
+
+
 def updates(store, report):
     now = int(time.time())
+    failures = []
     if os.getenv("MARKET_URL"):
         last = store.jobs().get("events", {}).get("success", 0)
-        store.ingest("licensed", provider("events", since=max(0, last - 600))["items"], now)
+        failures.append(
+            store.source(
+                "licensed",
+                lambda: provider("events", since=max(0, last - 600))["items"],
+                float(os.getenv("EVENT_CALL_USD", "0")),
+            )
+        )
     for source, config in json.loads(os.getenv("RSS_FEEDS", "{}")).items():
-        store.ingest(source, rss(remote(config["url"]), config["symbol"], config["kind"]), now)
+        failures.append(
+            store.source(
+                source,
+                lambda: rss(remote(config["url"]), config["symbol"], config["kind"]),
+                float(config.get("cost", 0)),
+            )
+        )
     if report and os.getenv("SEC_EVENTS", "1" if environment() == "development" else "0") == "1":
         from .network import HTTP
 
@@ -302,8 +418,27 @@ def updates(store, report):
             start = (now // 900 * count) % len(rows)
             for row in (rows + rows)[start : start + count]:
                 cik = str(row["cik"]).zfill(10)
-                data = json.loads(client.get(f"https://data.sec.gov/submissions/CIK{cik}.json"))
-                store.ingest("EDGAR", sec_events(data, row["symbol"]), int(time.time()))
+                failures.append(
+                    store.source(
+                        "EDGAR",
+                        lambda: sec_events(
+                            json.loads(
+                                client.get(f"https://data.sec.gov/submissions/CIK{cik}.json")
+                            ),
+                            row["symbol"],
+                        ),
+                    )
+                )
+            failures.append(
+                store.source("Ownership", lambda: insider_batch(store, client, int(time.time())))
+            )
+    with closing(sqlite3.connect(store.path)) as db, db:
+        db.execute(
+            "DELETE FROM events WHERE retrieved<?",
+            (now - int(os.getenv("EVENT_RETENTION_DAYS", "365")) * 86400,),
+        )
+    if any(failures):
+        raise ValueError("Event source outage")
 
 
 def marks(report, quotes):

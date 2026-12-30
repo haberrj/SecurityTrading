@@ -85,6 +85,7 @@ def generate(task, text):
         remote(
             endpoint,
             headers,
+            timeout=float(os.getenv(prefix + "_TIMEOUT", "20")),
             payload=dict(
                 model=model,
                 temperature=0,
@@ -131,7 +132,9 @@ def research(body: Prompt, request: Request):
     text = json.dumps(dict(task=body.task, evidence=facts, question=body.question))
     prefix = "AI_" + body.task.upper()
     model = os.getenv(prefix + "_MODEL", "")
-    key = hashlib.sha256((owner + model + text).encode()).hexdigest()
+    key = hashlib.sha256(
+        (owner + model + os.getenv(prefix + "_URL", "") + text).encode()
+    ).hexdigest()
     with v.tx() as t:
         cached = t.get("analysis", key, owner)
         if cached:

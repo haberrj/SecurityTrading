@@ -533,7 +533,7 @@ async function startScreen(settings) {
   }
 }
 const updateDCF = setupDCF({
-  current: () => ({ report, status }),
+  current: () => ({ report, status, mayRefresh: state.session?.may_refresh }),
   recalculate: load,
   refresh: startScreen,
   save: async (settings) => {

@@ -10,6 +10,7 @@ from email.message import EmailMessage
 from fastapi import APIRouter, Request
 
 from .accounts import WARNING, Code, mail, save, vault
+from .platformkit import retry_delay
 from .vault import digest, secret, uid
 
 router = APIRouter(prefix="/api/v1")
@@ -97,7 +98,7 @@ def deliver(v, dispatch=send):
             dispatch(user["email"], message["subject"], message["body"])
         except Exception:
             message["attempts"] += 1
-            message["next"] = now + 30 * 2 ** message["attempts"]
+            message["next"] = now + retry_delay(message["attempts"], 30)
             with v.tx() as t:
                 if t.get("mail", key, owner):
                     t.put("mail", owner, message, key, 86400)

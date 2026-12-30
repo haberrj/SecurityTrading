@@ -159,6 +159,20 @@ function admin(x) {
       ),
     ) +
     panel(
+      'Event sources',
+      table(
+        ['Source', 'Last success', 'New', 'Calls', 'Est. USD', 'Error'],
+        x.providers.map((p) => [
+          p.name,
+          p.refreshed ? when(p.refreshed) : '—',
+          p.count,
+          p.calls,
+          num(p.cost),
+          p.failure,
+        ]),
+      ),
+    ) +
+    panel(
       'Accounts',
       x.users
         .map((u) =>

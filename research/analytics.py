@@ -42,9 +42,11 @@ def snapshot(archive, report_id):
     )
 
 
-def history(archive):
+def history(archive, through=None):
     distinct = {}
     for item in archive.index():
+        if through and item["id"] > through:
+            continue
         if item["session"] not in distinct:
             distinct[item["session"]] = item["id"]
     return [snapshot(archive, distinct[d]) for d in sorted(distinct)]
@@ -72,7 +74,11 @@ def mark(qty, events):
             qty *= e["ratio"]
         elif e["kind"] == "dividend" and e.get("amount") is not None:
             cash += qty * e["amount"]
-        elif e["kind"] == "delisting" and e.get("settlement") is not None:
+        elif (
+            e["kind"] in ("merger", "delisting")
+            and e.get("settlement") is not None
+            and not e.get("ratio")
+        ):
             cash += qty * e["settlement"]
             qty = 0
         else:

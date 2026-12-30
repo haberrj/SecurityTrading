@@ -12,6 +12,8 @@ from argon2.exceptions import VerificationError
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from .contracts import Account
+from .platformkit import included
 from .vault import digest, environment, uid
 
 router = APIRouter(prefix="/api/v1")
@@ -118,7 +120,7 @@ def enabled(t, name, user=None):
     rollout = t.get("flag", name)
     if rollout is None:
         rollout = 100
-    return int(digest(name + (user or {}).get("id", "anonymous"))[:8], 16) % 100 < rollout
+    return included(name, (user or {}).get("id", "anonymous"), rollout)
 
 
 def features(t, user):
@@ -189,7 +191,7 @@ def cookie(response, handle):
     )
 
 
-@router.get("/me")
+@router.get("/me", response_model=Account)
 def me(request: Request):
     with vault(request).tx() as t:
         user = current(t, request, False)
@@ -197,6 +199,8 @@ def me(request: Request):
             user=public(user),
             flags=features(t, user),
             risk_version=RISK,
+            may_refresh=bool(user and user["admin"])
+            or (environment() == "development" and os.getenv("ADMIN_REFRESH") != "1"),
             environment=environment(),
             notice=WARNING,
             disclosures=os.getenv(
@@ -211,6 +215,8 @@ def me(request: Request):
             and os.getenv("ADS_APPROVED") == "1"
             and user
             and user.get("consent", {}).get("ads")
+            and user["consent"]["risk_version"] == RISK
+            and user["consent"]["at"] > time.time() - 365 * DAY
             and user["tier"] == "free"
             else "",
         )

@@ -8,6 +8,7 @@ from pydantic import Field
 
 from .accounts import WARNING, Input, current, vault
 from .analytics import adjusted, history, performance, portfolio, security, snapshot
+from .contracts import Workspace
 from .feeds import SYMBOL, marks
 from .valuation import DCFSettings
 
@@ -138,7 +139,7 @@ def posts(request: Request):
         return [dict(x, votes=totals[x["id"]]) for x in items(t, "post", "-")][::-1]
 
 
-@router.get("/workspace")
+@router.get("/workspace", response_model=Workspace)
 def workspace(request: Request):
     with vault(request).tx() as t:
         owner = current(t, request)["id"]
@@ -208,6 +209,22 @@ def returns(request: Request, cost_bps: int = Query(default=10, ge=0, le=500)):
     }
 
 
+def public_events(events):
+    fields = {
+        "date",
+        "kind",
+        "symbol",
+        "published",
+        "source",
+        "retrieved",
+        "title",
+        "url",
+        "summary",
+        "cancelled",
+    }
+    return [{k: e[k] for k in fields if k in e} for e in events]
+
+
 @router.get("/history/{symbol}")
 def timeline(symbol: str, request: Request, report_id: int):
     service = request.app.state.service
@@ -217,12 +234,12 @@ def timeline(symbol: str, request: Request, report_id: int):
         raise HTTPException(404, "Unknown security.")
     events = service.jobs.store.history(symbol=symbol)
     return dict(
-        events=events,
+        events=public_events(events),
         adjusted=adjusted(row, events),
         basis=row.get("price_basis", "provider"),
         valuations=[
             dict(x["rows"][security(row)], asof=x["published"], assumptions=x["assumptions"])
-            for x in history(service.archive)
+            for x in history(service.archive, report_id)
             if x["id"] <= report_id and security(row) in x["rows"]
         ],
     )
@@ -236,6 +253,6 @@ def market(request: Request):
     return dict(
         quotes=quotes,
         marks=marks(report, quotes),
-        events=jobs.store.history()[:2000],
+        events=public_events(jobs.store.history()[:2000]),
         valuation=report["id"] if report else None,
     )

@@ -84,6 +84,7 @@ class Archive:
             week=data["week"],
             started=data["started"],
             original_assumptions=data["assumptions"],
+            published=data.get("published", data["started"]),
         )
 
     def publish(self, observations, session, now, settings=DEFAULT):

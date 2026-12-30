@@ -110,6 +110,7 @@ def metrics(t, service):
         paid_minor_units=dict(revenue),
         ai_calls_24h=len(usage),
         estimated_ai_usd=costs,
+        estimated_feed_usd=sum(r["cost"] for r in service.jobs.store.providers()),
         email_pending=len(queue),
         alerts=alerts,
         http=dict(requests),
@@ -137,6 +138,7 @@ def dashboard(request: Request):
         return dict(
             metrics=metrics(t, service),
             jobs=service.jobs.store.jobs(),
+            providers=service.jobs.store.providers(),
             users=users,
             tickets=[dict(v, id=k) for _, k, v in t.items("ticket")],
             flags={k: v for _, k, v in t.items("flag")},

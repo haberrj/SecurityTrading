@@ -493,3 +493,25 @@ kbd,
     justify-self: start;
   }
 }
+.about {
+  max-width: 740px;
+  padding: 32px 0;
+}
+.about .brand {
+  color: var(--ink);
+  margin-bottom: 40px;
+}
+.about .brand span {
+  color: var(--green);
+}
+.about article {
+  padding: 26px;
+}
+.about p {
+  line-height: 1.75;
+  color: var(--muted);
+  margin: 14px 0 24px;
+}
+.about .row {
+  margin-bottom: 26px;
+}

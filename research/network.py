@@ -12,7 +12,7 @@ import zlib
 from contextlib import closing
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 UNIVERSE = (
     "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
@@ -54,6 +54,25 @@ def facts_url(cik):
     return f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 
 
+class DirectOnly(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def urlopen(request, timeout):
+    """Only direct requests to the configured public data hosts."""
+    parsed = urlparse(request.full_url)
+    if parsed.scheme != "https" or parsed.netloc not in {
+        "finviz.com",
+        "data.sec.gov",
+        "www.sec.gov",
+        "query1.finance.yahoo.com",
+        "raw.githubusercontent.com",
+    }:
+        raise ValueError("Unexpected provider")
+    return build_opener(DirectOnly()).open(request, timeout=timeout)
+
+
 class HTTP:
     """Share one instance across a refresh. Back off the whole origin on 429."""
 
@@ -91,7 +110,11 @@ class HTTP:
 
     def get(self, url):
         host = urlparse(url).hostname
-        agent = (os.getenv("SEC_USER_AGENT") or AGENT) if host == "data.sec.gov" else AGENT
+        agent = (
+            (os.getenv("SEC_USER_AGENT") or AGENT)
+            if host in {"www.sec.gov", "data.sec.gov"}
+            else AGENT
+        )
         request = Request(url, headers={"User-Agent": agent, "Accept-Encoding": "gzip"})
         for attempt in range(3):
             self.pace(host)

@@ -1,7 +1,6 @@
 """Version 1 of the account store. No joins or foreign keys to the market archive."""
 
 import base64
-import hashlib
 import hmac
 import json
 import os
@@ -13,17 +12,9 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, MultiFernet
 
-
-def secret(name):
-    file = os.getenv(name + "_FILE")
-    return Path(file).read_text().strip() if file else os.getenv(name, "")
-
-
-def environment():
-    value = os.getenv("APP_ENV", "development")
-    if value not in ("development", "staging", "production"):
-        raise ValueError("Invalid APP_ENV")
-    return value
+from .platformkit import digest as digest
+from .platformkit import environment as environment
+from .platformkit import secret as secret
 
 
 def private(path, name):
@@ -45,10 +36,6 @@ def private(path, name):
 
 def uid():
     return secrets.token_urlsafe(18)
-
-
-def digest(value):
-    return hashlib.sha256(value.encode()).hexdigest()
 
 
 class Vault:

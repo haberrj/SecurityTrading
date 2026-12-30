@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import accounts, billing, delivery, intelligence, operations, workspace
 from .archive import Archive
+from .contracts import Detail, Report, Status
 from .service import Service
 from .valuation import DCFSettings
 from .vault import Vault, environment
@@ -101,11 +102,15 @@ def create_app(service=None):
     def dashboard():
         return FileResponse(WEB / "index.html")
 
+    @app.get("/about")
+    def about():
+        return FileResponse(WEB / "about.html")
+
     @app.get("/health")
     def health():
         return {"ok": True}
 
-    @app.get("/api/v1/status")
+    @app.get("/api/v1/status", response_model=Status)
     @app.get("/api/status")
     def status():
         return service.status()
@@ -127,7 +132,7 @@ def create_app(service=None):
             raise HTTPException(404, "Report unavailable")
         return data
 
-    @app.get("/api/v1/reports/{report_id}")
+    @app.get("/api/v1/reports/{report_id}", response_model=Report)
     @app.get("/api/reports/{report_id}")
     def report(report_id: int, request: Request, settings: Annotated[DCFSettings, Query()]):
         data = report_for(report_id, request, settings)
@@ -196,7 +201,11 @@ def create_app(service=None):
             )
         return dict(data, rows=compact)
 
-    @app.get("/api/v1/reports/{report_id}/{symbol}")
+    @app.get(
+        "/api/v1/reports/{report_id}/{symbol}",
+        response_model=Detail,
+        response_model_exclude_unset=True,
+    )
     @app.get("/api/reports/{report_id}/{symbol}")
     def detail(
         report_id: int, symbol: str, request: Request, settings: Annotated[DCFSettings, Query()]

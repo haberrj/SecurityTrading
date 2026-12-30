@@ -248,7 +248,7 @@ export function researchNote(r, saved) {
 
 export const methodology = (s) => `
   <h2>How to read this screen</h2>
-  <p>Each run refreshes the <a href="https://github.com/datasets/s-and-p-500-companies" target="_blank" rel="noopener">S&amp;P 500 constituent list</a>. Share classes are separate. We use completed USD closes from Yahoo Finance, Finviz estimates and operating results from SEC filings. The dated snapshot stays fixed between runs.</p>
+  <p>The default private screen uses the <a href="https://github.com/datasets/s-and-p-500-companies" target="_blank" rel="noopener">S&amp;P 500 constituent list</a>. Share classes are separate. It uses completed USD closes from Yahoo Finance, Finviz estimates and operating results from SEC filings. A configured market provider can supply other exchanges and currencies. Each archived analysis retains its original inputs.</p>
   <h3>Two independent entry tests</h3>
   <p><b>Original earnings screen.</b> Use the lower of trailing P/E and twice the five-year analyst EPS growth in percentage points. Multiply this by diluted trailing EPS grown for four years. Discount four years at 10% and retain 95%. A lower market price signals Buy, a higher one Sell, equality Hold.</p>
   <p><b>Cash-flow check.</b> The ${s.years}-year forecast uses normalized cash available to equity per diluted share, assuming flat net borrowing. Discount at ${assumptionPct(s.required_return)}, assume 2% perpetual growth for a mature business, and require a ${assumptionPct(s.margin_of_safety)} margin of safety. Bear and bull cases shift operating growth by four points and terminal growth to 1% and 2.5%.</p>

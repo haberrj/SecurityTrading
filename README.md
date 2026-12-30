@@ -1,4 +1,4 @@
-# SecurityTrading
+# SecurityTrading · Securities Analysis
 
 **Securities Analysis** runs the original earnings model alongside a configurable cash-flow model, archives each screen and ranks up to five qualifying companies. The weekly comparison is separate from the forecast horizon and refresh schedule. No brokerage connection is needed. Verify the investment case with the linked filings and earnings releases.
 
@@ -22,11 +22,20 @@ python -m pip install -r requirements.txt
 python -m uvicorn research.app:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-- A single application process owns scheduling and refresh coordination. Keep it running for automatic updates. Each Monday at **09:00 Europe/Berlin**, it starts the new weekly run. A restart catches up the latest missed week. The report uses the latest available session at run time, with no synthetic backfill.
+- Run one application process. Background workers refresh analysis approximately hourly during US trading sessions and start a weekly cycle on Monday at **09:00 Europe/Berlin**. The private development feed uses completed closes. The ticker labels those quotes as archived. Intraday updates and additional exchanges require a configured data feed.
 - **Run screen** triggers a fresh snapshot. Concurrent requests are rejected. The last completed screen stays visible during refresh. Choose an earlier run by date and time. Comparisons use the last published run before the current Monday cycle, even after manual reruns.
 - The Compose volume `reports` persists the archive across rebuilds. The local default is `data/research.sqlite3`. Keep this database, downloaded data and any contact details out of Git.
-- Compose publishes only on the local interface. On a VPS, use an SSH tunnel such as `ssh -L 8000:127.0.0.1:8000 user@your-host`. There is no built-in authentication. Put access control and TLS in front of any remotely exposed service.
+- Compose publishes on loopback. For a private VPS use an SSH tunnel such as `ssh -L 8000:127.0.0.1:8000 user@your-host`. Keep development private. Published research is visible without login. Personal tools require a verified account and shared refresh controls require admin access outside development.
 - Set `SEC_USER_AGENT` in a private `.env` for Compose or export it to your shell for Python. Identify your deployment to EDGAR with a project name and monitored contact email. The fallback identifies the project by its repository URL. Set `SCHEDULED=0` to disable automatic startup and Monday refresh. Set `RESEARCH_DB` in the Python process to move the archive.
+
+## Accounts and operations
+
+Select **Sign in → Create account** and verify your email. Without SMTP, retrieve the development code from the private console using `docker compose exec dashboard python -m research.manage code`. Enter the registered address when prompted. Promote a verified account using `docker compose exec dashboard python -m research.manage admin`. Administrators can manage suspended accounts, review service health, respond to private support tickets, publish announcements and control staged rollouts.
+
+- [Operations](docs/operations.md) covers PostgreSQL, encryption, key rotation, environment isolation, alerts, deployment, rollback, backups and recovery.
+- [Providers](docs/providers.md) covers data rights, the market gateway, event feeds, optional AI analysis and hosted subscriptions. These commercial integrations default to off.
+- [Release readiness](docs/release.md) and [security](SECURITY.md) describe review requirements before public use. No public release has been approved.
+- [Design notes](docs/design.md) describe component reuse, API compatibility, mobile accessibility and offline tradeoffs.
 
 ## Use the report
 
@@ -39,7 +48,7 @@ Open a company for its hypothesis, what could disprove it, conditional entry and
 Set a forecast of 1–30 whole years, an annual required return from 2.51% to 100% and a margin of safety from 0% to 99.99%. Rates accept two decimal places. Standard settings are 5 years, 10.5% and 25%. The return must exceed the bull case's perpetual growth. The original earnings model stays fixed.
 
 - **Recalculate** uses the selected snapshot, including its original cash flows, quality checks and historical membership. Prior comparisons use the same assumptions. **Show original** restores the archived version.
-- **Fetch fresh data** creates a dated report using the entered settings. **Save for Mondays** explicitly changes future scheduled defaults. Existing reports retain their original settings.
+- **Fetch fresh data** creates a dated report using the entered settings. **Save for scheduled runs** explicitly changes future scheduled defaults. Existing reports retain their original settings.
 - **Below DCF limit** filters for common-session closes below the chosen entry threshold, independently of earnings and quality checks. Review signals remain visible. CSV records the inputs. Change growth, required return and perpetual growth in a company's sensitivity table to explore uncertainty without affecting rankings.
 
 ### Original earnings test
@@ -101,16 +110,20 @@ Quote pages and chart endpoints can change or be rate limited. Use data within e
 
 EDGAR windows match fiscal periods and exclude future filings. Trailing figures use annual plus current YTD less prior comparable YTD. Diluted EPS on this basis is approximate. Differences exceeding the larger of $0.10 or 5% of vendor EPS trigger Review. Price disagreements above 5%, P/E disagreements above 8%, accounts over 155 days old and material share-count changes also trigger Review. Suppress the cash valuation when market cap divided by price and diluted shares disagree by over 25%, units look incompatible with income and EPS, or diluted shares move over 20% from the last fiscal year. Unsupported tags and corporate actions may require manual checks.
 
-Individual data failures stay visible. A stale benchmark or a broad feed failure prevents publication. A successful snapshot requires at least 80% common-session prices, 65% quote pages and 60% parsed filings. A due weekly failure retries after an hour. One SQLite transaction publishes each completed report.
+Individual data failures stay visible. A stale benchmark or a broad feed failure prevents publication. A private snapshot requires at least 80% common-session prices, 65% quote pages and 60% parsed filings. Automatic failures retry with backoff up to an hour. One SQLite transaction publishes each completed report.
 
 ## Development
 
 ```sh
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -v
+python -m tests.load
+python -m playwright install chromium
+npm install --no-save --ignore-scripts axe-core@4.14.1
+python -m tests.browser
 ```
 
-The offline suite exercises valuations, malformed and partial feeds, a simulated 503-security universe, calendar boundaries, publication, history and the API. The frontend is served directly from `web/` without a JavaScript build step.
+Use isolated test storage. The offline suite exercises valuations, malformed and partial feeds, a simulated 503-security universe, calendar boundaries, publication, account isolation, recovery, feature gates and the API. The frontend is served directly from `web/` without a JavaScript build step. The versioned OpenAPI document is at `/api/v1/openapi.json`. Existing report and status clients can use either `/api` or `/api/v1`. Personal tools are under `/api/v1` and writes require `X-Research: web` and the same origin. The hosted payment callback uses its own signature.
 
 | Endpoint | Purpose |
 |---|---|

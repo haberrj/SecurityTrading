@@ -11,6 +11,7 @@ from functools import lru_cache
 from .archive import BERLIN, monday
 from .feeds import FeedStore, provider, updates
 from .market import NY
+from .platformkit import retry_delay
 
 log = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class Jobs:
         with closing(sqlite3.connect(self.store.path)) as db, db:
             if error:
                 n = db.execute("SELECT attempts FROM jobs WHERE name=?", (name,)).fetchone()[0]
-                due = now + min(3600, 60 * 2 ** min(6, n))
+                due = now + retry_delay(n)
             db.execute(
                 """UPDATE jobs SET lease=0,stage=?,error=?,due=?,attempts=?,
                 cost=cost+?,success=CASE WHEN ? IS NULL THEN ? ELSE success END WHERE name=?""",

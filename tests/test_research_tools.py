@@ -13,6 +13,60 @@ from tests.test_service import MONDAY
 
 
 class ToolsTests(TestCase):
+    def test_form_four_and_revision(self):
+        from research.feeds import ownership
+
+        form = b"""<ownershipDocument><issuer><issuerTradingSymbol>FIX</issuerTradingSymbol></issuer>
+            <nonDerivativeTable><nonDerivativeTransaction><transactionDate><value>2026-12-22</value></transactionDate>
+            <transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+            <transactionAmounts><transactionShares><value>100</value></transactionShares>
+            <transactionPricePerShare><value>51</value></transactionPricePerShare></transactionAmounts>
+            </nonDerivativeTransaction></nonDerivativeTable></ownershipDocument>"""
+        filing = dict(
+            symbol="FIX",
+            id="123",
+            published="2026-12-23T12:00:00Z",
+            url="https://www.sec.gov/item",
+            kind="insider",
+        )
+        event = next(ownership(form, filing))
+        self.assertEqual(
+            (event["transaction"], event["quantity"], event["price"]), ("P", "100", "51")
+        )
+        self.assertFalse(list(ownership(form, dict(filing, symbol="XYZ"))))
+        now = int(MONDAY.timestamp())
+        self.store.ingest("Ownership", [event], now)
+        self.assertIn("price 51", self.store.history(now)[0]["summary"])
+
+    def test_web_adapter_rejects_nonprovider_hosts(self):
+        from research.network import HTTP
+
+        for url in ["file:///test", "https://example.org/a", "http://data.sec.gov/a"]:
+            with self.assertRaises(ValueError):
+                HTTP().get(url)
+
+    def test_experimental_scores_use_only_held_out_examples(self):
+        from research.intelligence import evaluate
+
+        sample = dict(
+            issued="2026-03-15",
+            trained_through="2025-12-01",
+            asof="2026-03-14",
+            entry="2026-03-16",
+            exit="2026-04-15",
+            prediction=0.8,
+            combined=0.3,
+            legacy=0.4,
+        )
+        sample["return"] = 0.1
+        x = evaluate(
+            [sample, dict(sample, trained_through="2026-05-01"), dict(sample, asof="2026-04-01")],
+            "2026-01-01",
+        )
+        self.assertEqual(x["count"], 1)
+        self.assertAlmostEqual(x["increment"], 0.098)
+        self.assertAlmostEqual(x["prediction"]["brier"], 0.04)
+
     def setUp(self):
         self.db = Archive(Path(self.enterContext(TemporaryDirectory())) / "m.db")
         self.jobs = Jobs(self.db)

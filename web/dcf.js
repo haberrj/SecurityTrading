@@ -48,7 +48,7 @@ export function setupDCF({ current, recalculate, refresh, save }) {
     $('#restore').hidden = !report?.original_assumptions;
     $('#saved-dcf').textContent = assumptionSummary(status.defaults);
     $('#recalculate').disabled = busy || !target;
-    $('#fetch-data').disabled = busy || status.running;
+    $('#fetch-data').disabled = busy || status.running || !current().mayRefresh;
     $('#save-dcf').disabled = busy;
     $('#reset-dcf').disabled = busy;
     $('#cancel-dcf').disabled = busy;
@@ -84,7 +84,7 @@ export function setupDCF({ current, recalculate, refresh, save }) {
       if (action === 'save') {
         feedback('Saving…');
         await save(settings);
-        feedback('Saved for future Monday runs. The current report is unchanged.');
+        feedback('Saved for future scheduled runs. The current report is unchanged.');
       } else {
         const fresh = action === 'refresh';
         feedback(fresh ? 'Starting a new screen…' : 'Recalculating the saved report…');

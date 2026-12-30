@@ -149,7 +149,7 @@ export function eventList(entries) {
       .slice(0, 100)
       .map(
         (e) =>
-          `<div class="record"><b>${esc(e.symbol)} · ${esc(e.kind)} · ${esc(e.date || date(e.published))}${e.cancelled ? ' · withdrawn' : ''}</b><br><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a><br>${esc(e.source)} · Published ${when(e.published)} · Received ${when(e.retrieved)}</div>`,
+          `<div class="record"><b>${esc(e.summary || e.symbol)}</b><br><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a><br>${esc(e.source)} · Published ${when(e.published)} · Received ${when(e.retrieved)}</div>`,
       )
       .join('') || '<p>No matching evidence has been ingested.</p>'
   );
