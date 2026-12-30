@@ -60,10 +60,18 @@ class ToolsTests(TestCase):
         )
         sample["return"] = 0.1
         x = evaluate(
-            [sample, dict(sample, trained_through="2026-05-01"), dict(sample, asof="2026-04-01")],
+            [
+                sample,
+                dict(sample, trained_through="2026-05-01"),
+                dict(sample, asof="2026-04-01"),
+                dict(sample, exit="2026-04-14"),
+                dict(sample, issued="2026-03-15T20:00:00-05:00"),
+                dict(sample, **{"return": None}),
+            ],
             "2026-01-01",
         )
         self.assertEqual(x["count"], 1)
+        self.assertEqual(x["missing_outcomes"], 1)
         self.assertAlmostEqual(x["increment"], 0.098)
         self.assertAlmostEqual(x["prediction"]["brier"], 0.04)
 
@@ -127,6 +135,24 @@ class ToolsTests(TestCase):
         with self.assertRaises(ValueError):
             licensed_screen(MONDAY, lambda *_: None, None, fetch)
 
+    def test_weekly_comparison_tracks_security_through_rename_and_ticker_reuse(self):
+        old = build([company(security_id="one")], SESSION)
+        new = build(
+            [
+                company(security_id="one", symbol="RENAMED", price=51),
+                company(security_id="two", cik="0000000034", price=65),
+            ],
+            SESSION,
+            old,
+        )
+        self.assertTrue(new["rows"][0]["previous"]["was_pick"])
+        self.assertNotIn("previous", new["rows"][1])
+        self.assertEqual(new["prior_picks"][0]["symbol"], "RENAMED")
+        self.assertEqual(new["prior_picks"][0]["price"], 51)
+        left = build([company(security_id="two")], SESSION, old)
+        self.assertEqual(left["prior_picks"][0]["action"], "Left universe")
+        self.assertFalse(left["prior_picks"][0]["retained"])
+
     def test_quotes_independent_and_stale(self):
         quote = dict(
             symbol="FIX",
@@ -146,6 +172,7 @@ class ToolsTests(TestCase):
         self.assertAlmostEqual(x["margin"], 1 - 60 / report["rows"][0]["dcf"]["base"]["fair"])
         self.assertEqual(report["rows"][0]["price"], 50)
         self.assertFalse(marks(report, {}))
+        self.assertFalse(marks(report, {"FIX": dict(quote, security_id="different")}))
         with self.assertRaises(ValueError):
             self.store.update_quotes([dict(quote, asof="2027-02-01T00:00:00Z")], now)
         self.assertEqual(self.store.quotes(now)["FIX"]["price"], 60)

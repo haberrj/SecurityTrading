@@ -1,15 +1,41 @@
 import json
+import os
 from datetime import datetime
 from unittest import TestCase
 from unittest.mock import patch
 
 from research.collect import collect
+from research.directory import EXCHANGE, NASDAQ, combined
 from research.filings import extract
 from research.market import NY, history, snapshot
 from research.network import UNIVERSE, chart_url, members, snapshot_url
+from research.report import build
 
 NOW = datetime(2026, 12, 24, 17, 0, tzinfo=NY)
 HEADER = "Symbol,Security,GICS Sector,GICS Sub-Industry,CIK\n"
+NASDAQ_SAMPLE = b"""Symbol|Security Name|Test Issue|ETF|NextShares
+T0|First - Common Stock|N|N|N
+AB|Parent - Class A Ordinary Shares|N|N|N
+AC|Parent - Class B Ordinary Shares|N|N|N
+NEW|Listing - Common Shares|N|N|N
+WRT|Parent - Warrant to buy Common Stock|N|N|N
+ADR|Company - Depositary shares representing ordinary shares|N|N|N
+FND|Fund - Common Stock|N|Y|N
+TEST|Sample - Common Stock|Y|N|N
+NXT|Next - Common Stock|N|N|Y
+File Creation Time: 1224202614:01||||
+"""
+EXCHANGE_SAMPLE = json.dumps(
+    dict(
+        fields=["cik", "name", "ticker", "exchange"],
+        data=[
+            [1, "First", "T0", "Nasdaq"],
+            [501, "Parent", "AB", "Nasdaq"],
+            [501, "Parent", "AC", "Nasdaq"],
+            [2, "Other", "NEW", "NYSE"],
+        ],
+    )
+).encode()
 
 
 def quotes(symbol="FIX"):
@@ -65,6 +91,29 @@ def filings(cik=1):
 
 
 class Sources(TestCase):
+    def test_nasdaq_membership_and_class_matching(self):
+        sp = members((HEADER + "T0,First,Energy,Oil,1\nT1,Other,Energy,Oil,2\n").encode())
+        rows = combined(sp, NASDAQ_SAMPLE, EXCHANGE_SAMPLE, ["sp500", "nasdaq"])
+        by_symbol = {r["symbol"]: r for r in rows}
+        self.assertEqual(set(by_symbol), {"T0", "T1", "AB", "AC", "NEW"})
+        self.assertEqual(by_symbol["T0"]["universes"], ["sp500", "nasdaq"])
+        self.assertEqual(by_symbol["T1"]["universes"], ["sp500"])
+        self.assertEqual(by_symbol["NEW"]["cik"], "")
+        self.assertEqual(len({r["security_id"] for r in rows}), 5)
+        renamed = combined(
+            sp,
+            NASDAQ_SAMPLE.replace(b"AB|", b"NEWAB|"),
+            EXCHANGE_SAMPLE.replace(b'"AB"', b'"NEWAB"'),
+            ["nasdaq"],
+        )
+        self.assertEqual(len(renamed), 4)
+        self.assertEqual(
+            next(r for r in renamed if r["symbol"] == "NEWAB")["security_id"],
+            by_symbol["AB"]["security_id"],
+        )
+        with self.assertRaisesRegex(ValueError, "Conflicting issuer"):
+            combined([dict(sp[0], cik="0000000009")], NASDAQ_SAMPLE, EXCHANGE_SAMPLE, ["nasdaq"])
+
     def test_share_classes_and_symbol_mapping(self):
         rows = members((HEADER + "A.B,Example,Energy,Oil,1\nA.C,Example,Energy,Oil,1\n").encode())
         self.assertEqual(len(rows), 2)
@@ -118,11 +167,18 @@ class Sources(TestCase):
                         HEADER
                         + "".join(f"T{i},Firm,Energy,Oil,{i % 500 + 1}\n" for i in range(503))
                     ).encode()
+                if url == NASDAQ:
+                    return NASDAQ_SAMPLE
+                if url == EXCHANGE:
+                    return EXCHANGE_SAMPLE
                 if "chart" in url:
                     return quotes(url.split("?")[0].split("/")[-1])
                 if "finviz" in url:
                     name = url.split("=")[-1]
-                    return estimate("ERROR" if self.failed or name == "T1" else name)
+                    return estimate("ERROR" if self.failed or name == "T1" else name).replace(
+                        b"<body>",
+                        b'<body><a class="quote-header_category" href="?f=sec_financial" title="Financial"></a>',
+                    )
                 return filings(int(url.split("CIK")[-1].split(".")[0]))
 
         emitted = []
@@ -137,6 +193,21 @@ class Sources(TestCase):
             self.assertEqual(len(emitted), 503)
             self.assertTrue(rows[1]["issues"])
             self.assertEqual(progress[-1], (1506, 1506))
+            with patch.dict(os.environ, UNIVERSES="sp500,nasdaq"):
+                emitted.clear()
+                both, day = collect(
+                    NOW, lambda i, n: progress.append((i, n)), feed, lambda r, _: emitted.append(r)
+                )
+                self.assertEqual(len(emitted), 506)
+                self.assertEqual(progress[-1], (1513, 1513))
+                report = build(both, day)
+                self.assertEqual(report["issuers"], 501)
+                listings = {r["symbol"]: r for r in report["rows"]}
+                self.assertEqual(listings["T0"]["sector"], "Energy")
+                self.assertEqual(listings["AB"]["sector"], "Financials")
+                self.assertIsNone(listings["AB"]["dcf"])
+                self.assertEqual(listings["NEW"]["action"], "Review")
+                self.assertIn("No issuer mapping", listings["NEW"]["issues"][0])
             feed.failed = True
             with self.assertRaisesRegex(ValueError, "Feed outage"):
                 collect(NOW, lambda *_: None, feed)

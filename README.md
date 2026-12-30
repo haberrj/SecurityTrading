@@ -22,7 +22,8 @@ python -m pip install -r requirements.txt
 python -m uvicorn research.app:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-- Run one application process. Background workers refresh analysis approximately hourly during US trading sessions and start a weekly cycle on Monday at **09:00 Europe/Berlin**. The private development feed uses completed closes. The ticker labels those quotes as archived. Intraday updates and additional exchanges require a configured data feed.
+- Run one application process. Background workers refresh analysis approximately hourly during US trading sessions and start a weekly cycle on Monday at **09:00 Europe/Berlin**. The private development feed uses completed closes. The ticker labels those quotes as archived. Intraday updates require a configured data feed.
+- The default universe is the S&P 500. For private development, set `UNIVERSES=sp500,nasdaq` in `.env` to include Nasdaq-listed common shares or `UNIVERSES=nasdaq` for Nasdaq alone. Recreate the dashboard after changes. Allow over an hour for a cold combined run with the paced development adapters. Check [provider coverage and usage limits](docs/providers.md) before enabling it.
 - **Run screen** triggers a fresh snapshot. Concurrent requests are rejected. The last completed screen stays visible during refresh. Choose an earlier run by date and time. Comparisons use the last published run before the current Monday cycle, even after manual reruns.
 - The Compose volume `reports` persists the archive across rebuilds. The local default is `data/research.sqlite3`. Keep this database, downloaded data and any contact details out of Git.
 - Compose publishes on loopback. For a private VPS use an SSH tunnel such as `ssh -L 8000:127.0.0.1:8000 user@your-host`. Keep development private. Published research is visible without login. Personal tools require a verified account and shared refresh controls require admin access outside development.
@@ -39,7 +40,7 @@ Select **Sign in → Create account** and verify your email. Without SMTP, retri
 
 ## Use the report
 
-Choose a signal or a segment of the distribution chart. Search by ticker, company or industry, filter by sector, and sort any numeric column. A star saves a ticker in this browser. The CSV button exports all filtered rows, across pages. Rates in the CSV and JSON are decimal fractions. Prices and cash flows are in USD.
+Choose a signal or a segment of the distribution chart. Search by ticker, company or industry, filter by sector or universe, and sort any numeric column. A star saves a ticker in this browser or in your signed-in watchlist. The CSV button exports all filtered rows, across pages. Rates in the CSV and JSON are decimal fractions. Prices and cash flows use the listing currency, USD for the private development feeds.
 
 Open a company for its hypothesis, what could disprove it, conditional entry and reassessment levels, prior thesis, filing links, historical cash flows, projected cash flows and sensitivity grid. The hypotheses compare growth implied by the market price with cash generation supported by recent results. The sector questions identify what to investigate. They cannot establish a lasting competitive advantage or verify management guidance.
 
@@ -102,6 +103,7 @@ These combined rules are screening choices. The dashboard also shows the origina
 | Source | Use |
 |---|---|
 | [Constituents](https://github.com/datasets/s-and-p-500-companies) | Current S&P membership, sectors, share classes and issuer CIKs |
+| [Nasdaq directory](https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt) and [SEC exchange mappings](https://www.sec.gov/files/company_tickers_exchange.json) | Optional common-share listings and issuer identities |
 | [Yahoo Finance](https://finance.yahoo.com/) | USD daily closes and the latest completed SPY session. Intraday bars are ignored until 15 minutes after the regular session |
 | [Finviz](https://finviz.com/help/screener) | Five-year EPS growth estimate, trailing EPS, dividends, margins, leverage, operating trends and recent coverage |
 | [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) | Company Facts, annual and interim statements, filing-based EPS check and Item 2.02 results filings for shortlisted issuers when available |

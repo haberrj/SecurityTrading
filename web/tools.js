@@ -69,7 +69,7 @@ export async function market() {
   state.market = await api('market');
   const { quotes } = state.market,
     report = state.ctx.report();
-  let symbols = [
+  const symbols = [
     ...new Set([
       '^GSPC',
       '^IXIC',
@@ -82,18 +82,23 @@ export async function market() {
       ...Object.keys(quotes),
     ]),
   ];
-  const contents = symbols
-    .map((s) => {
-      const q = quotes[s],
-        r = report?.rows.find((x) => x.symbol === s);
-      if (q)
-        return `<span><b>${esc(s)} · ${cash(q.price, q.currency)} ${pct(q.change, true)}</b>${esc(q.currency)} · ${esc(q.status)} · ${esc(q.session)} · ${when(q.asof)}</span>`;
-      if (!r?.price) return '';
-      const prev = r.trend.at(-2);
-      return `<span><b>${esc(s)} · ${cash(r.price, r.currency)} ${prev ? pct(r.price / prev - 1, true) : ''}</b>${esc(r.currency || 'USD')} · Archived close · ${date(r.close_date)}</span>`;
-    })
-    .filter(Boolean)
-    .slice(0, 12);
+  const contents = [];
+  for (const s of symbols) {
+    if (contents.length === 12) break;
+    const q = quotes[s];
+    if (q) {
+      contents.push(
+        `<span><b>${esc(s)} · ${cash(q.price, q.currency)} ${pct(q.change, true)}</b>${esc(q.currency)} · ${esc(q.status)} · ${esc(q.session)} · ${when(q.asof)}</span>`,
+      );
+      continue;
+    }
+    const r = report?.rows.find((x) => x.symbol === s);
+    if (!r?.price) continue;
+    const prev = r.trend.at(-2);
+    contents.push(
+      `<span><b>${esc(s)} · ${cash(r.price, r.currency)} ${prev ? pct(r.price / prev - 1, true) : ''}</b>${esc(r.currency || 'USD')} · Archived close · ${date(r.close_date)}</span>`,
+    );
+  }
   $('#ticker').hidden = !contents.length;
   $('#ticker').innerHTML = contents.join('');
 }

@@ -92,6 +92,7 @@ def listings(items):
         if old and (old["currency"] != item["currency"] or old.get("asof") != item.get("asof")):
             raise ValueError("Incompatible overlapping listings")
         row = {**old, **item}
+        row["market_source"] = "gateway"
         row["universes"] = sorted(set(old.get("universes", []) + item["universes"]))
         row.setdefault("issues", [])
         row.setdefault("cik", sid)
@@ -153,6 +154,7 @@ def licensed_screen(now, progress, on_row, fetch=provider):
 class Quote(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
     symbol: str = Field(pattern=SYMBOL)
+    security_id: str | None = None
     price: float = Field(gt=0)
     prior: float = Field(gt=0)
     currency: str = Field(pattern="^[A-Z]{3}$")
@@ -448,7 +450,12 @@ def marks(report, quotes):
     results = {}
     for r in report["rows"]:
         quote = quotes.get(r["symbol"])
-        if not quote or quote["currency"] != r.get("currency", "USD"):
+        if (
+            not quote
+            or quote["currency"] != r.get("currency", "USD")
+            or quote.get("security_id")
+            and quote["security_id"] != r.get("security_id")
+        ):
             continue
         model = r["dcf"]
         fair = model["base"]["fair"] if model else None

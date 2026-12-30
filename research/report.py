@@ -2,6 +2,7 @@
 
 from collections import Counter
 
+from .analytics import security
 from .valuation import DEFAULT, analyze, revalue
 
 # Prompts for reading the linked filings, not assertions about individual issuers.
@@ -188,31 +189,40 @@ def build(observations, session, previous=None, settings=DEFAULT, *, replay=Fals
     else:
         rows = [analyze(raw, session, settings) for raw in observations]
     picks = rank(rows)
-    before = {r["symbol"]: r for r in previous["rows"]} if previous else {}
+    before = {security(r): r for r in previous["rows"]} if previous else {}
+    prior_by_symbol = {r["symbol"]: r for r in before.values()}
     for row in rows:
         row["note"] = note(row, settings)
-        old = before.get(row["symbol"])
+        old = before.get(security(row))
         if old:
             row["previous"] = dict(
+                symbol=old["symbol"],
+                currency=old.get("currency", "USD"),
                 session=previous["session"],
                 action=old["action"],
                 price=old.get("price"),
                 entry=old["entry"],
                 fair=old["dcf"]["base"]["fair"] if old["dcf"] else None,
-                was_pick=row["symbol"] in previous["picks"],
+                was_pick=old["symbol"] in previous["picks"],
                 hypothesis=old["note"]["hypothesis"],
             )
-    by_symbol = {r["symbol"]: r for r in rows}
-    previous_picks = [
-        dict(
-            symbol=s,
-            action=by_symbol[s]["action"] if s in by_symbol else "Left universe",
-            retained=s in picks,
-            old_price=before[s].get("price"),
-            price=by_symbol.get(s, {}).get("price"),
+    current = {security(r): r for r in rows}
+    previous_picks = []
+    for symbol in previous["picks"] if previous else []:
+        old = prior_by_symbol[symbol]
+        latest = current.get(security(old), {})
+        previous_picks.append(
+            dict(
+                symbol=latest.get("symbol", symbol),
+                old_symbol=symbol,
+                action=latest.get("action", "Left universe"),
+                retained=latest.get("symbol") in picks,
+                old_currency=old.get("currency", "USD"),
+                currency=latest.get("currency", "USD"),
+                old_price=old.get("price"),
+                price=latest.get("price"),
+            )
         )
-        for s in (previous["picks"] if previous else [])
-    ]
     return dict(
         session=session,
         assumptions=settings.model_dump(),
@@ -223,5 +233,5 @@ def build(observations, session, previous=None, settings=DEFAULT, *, replay=Fals
         counts=dict(Counter(r["action"] for r in rows)),
         priced=sum(r.get("close_date") == session for r in rows),
         modeled=sum(not r["issues"] for r in rows),
-        issuers=len({r["cik"] for r in rows}),
+        issuers=len({r["cik"] for r in rows if r.get("cik")}),
     )

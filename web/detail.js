@@ -197,16 +197,25 @@ export function sensitivity(row) {
 
 function sources(r) {
   const ticker = r.symbol.replaceAll('.', '-');
+  const provider = r.market_source === 'gateway';
   return `<section class="sources"><h3>Sources and dates</h3>
     ${Object.entries(r.source_times || {})
       .filter(([, v]) => v)
       .map(([k, v]) => `<p>${esc(k)} fetched ${new Date(v * 1000).toLocaleString()}</p>`)
       .join('')}
     <p>Screen started ${date(r.retrieved)} at ${esc(r.retrieved.slice(11, 16))} Berlin time. Estimates may update without a published timestamp.</p>
-    ${link(`https://finance.yahoo.com/quote/${ticker}/history/`, 'Yahoo Finance · ' + date(r.close_date) + ' close')}
-    ${link('https://finviz.com/quote.ashx?t=' + ticker, 'Finviz · TTM figures and five-year EPS estimate')}
+    ${
+      provider
+        ? `<p>Market feed · ${esc(r.exchange)} · ${esc(r.asof)}</p>`
+        : link(
+            `https://finance.yahoo.com/quote/${ticker}/history/`,
+            'Yahoo Finance · ' + date(r.close_date) + ' close',
+          ) +
+          link('https://finviz.com/quote.ashx?t=' + ticker, 'Finviz · TTM figures and five-year EPS estimate')
+    }
+    ${!provider && r.universes?.includes('nasdaq') ? link('https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt', 'Nasdaq listing directory') : ''}
     ${r.results_filing ? link(r.results_filing.url, 'SEC · earnings release and exhibits · ' + date(r.results_filing.filed)) : ''}
-    ${link('https://www.sec.gov/edgar/browse/?CIK=' + r.cik, 'SEC · all issuer filings')}
+    ${/^\d{1,10}$/.test(r.cik) ? link('https://www.sec.gov/edgar/browse/?CIK=' + r.cik, 'SEC · all issuer filings') : ''}
     ${(r.filings || []).map((f) => link(f.url, `${f.form} · ended ${f.period} · filed ${f.filed}`)).join('')}
     ${link(r.website, 'Company website')}
     ${r.news?.length ? '<h3>Recent coverage</h3>' + r.news.map((n) => link(n.url, `${date(n.date, false)} · ${n.title}`)).join('') : ''}
@@ -219,7 +228,7 @@ export function researchNote(r, saved) {
     n = r.note,
     prev = r.previous;
   if (r.fund)
-    return `<h2>${esc(r.symbol)} · ETF</h2><p>${esc(r.name)} · ${esc(r.currency)} · ${date(r.close_date)}</p><div class="metrics">${metric('Price', money(r.price))}${metric('NAV', money(r.fund.nav))}${metric('Premium', pct(r.fund.premium))}${metric('Expense ratio', pct(r.fund.expense_ratio))}${metric('Tracking difference', pct(r.fund.tracking_difference))}${metric('Yield', pct(r.yield_rate))}</div><p>Compare NAV premium, fund costs and tracking difference with the underlying index. Equity DCF is disabled for funds.</p>`;
+    return `<h2>${esc(r.symbol)} · ETF</h2><p>${esc(r.name)} · ${esc(r.currency)} · ${date(r.close_date)}</p><div class="metrics">${metric('Price', money(r.price))}${metric('NAV', money(r.fund.nav))}${metric('Premium', pct(r.fund.premium))}${metric('Expense ratio', pct(r.fund.expense_ratio))}${metric('Tracking difference', pct(r.fund.tracking_difference))}${metric('Yield', pct(r.yield_rate))}</div><p>Compare NAV premium, fund costs and tracking difference with the underlying index. Equity DCF is disabled for funds.</p>${sources(r)}`;
   const dates = r.history || [];
   return `<div class="stock-head"><h2>${esc(r.symbol)} ${badge(r.action)}</h2>${star(r.symbol, saved)}</div>
     <p class="stock-name">${esc(r.name)} · ${esc(r.industry)}</p>
@@ -242,7 +251,7 @@ export function researchNote(r, saved) {
     ${n.agreement ? `<p class="agreement">${esc(n.agreement)}</p>` : ''}
     <h3>What to watch</h3><p>${esc(n.test)}</p>
     <h3>Entry and reassessment</h3><p>${esc(n.plan)}</p>
-    ${prev ? group('Previous week · ' + date(prev.session), `<p>${esc(prev.action)} · ${money(prev.price)} close · ${money(prev.entry)} entry limit · ${money(prev.fair)} fair value</p><p>${esc(prev.hypothesis)}</p>`) : ''}
+    ${prev ? group('Previous week · ' + date(prev.session), `<p>${esc(prev.symbol || r.symbol)} · ${esc(prev.action)} · ${amount(prev)(prev.price)} close · ${amount(prev)(prev.entry)} entry limit · ${amount(prev)(prev.fair)} fair value</p><p>${esc(prev.hypothesis)}</p>`) : ''}
     ${legacy(r)}${cashFlows(r)}${sources(r)}`;
 }
 

@@ -1,19 +1,4 @@
-import {
-  $,
-  icon,
-  esc,
-  num,
-  money,
-  pct,
-  date,
-  tone,
-  actions,
-  badge,
-  metric,
-  star,
-  spark,
-  ring,
-} from './ui.js';
+import { $, icon, esc, num, pct, date, tone, actions, badge, metric, star, spark, ring } from './ui.js';
 import { researchNote, methodology, sensitivity } from './detail.js';
 import { setupDCF } from './dcf.js';
 import { connect, market, noteTools, state, toggleSaved } from './hub.js';
@@ -127,7 +112,7 @@ function overview() {
           r.prior_picks
             .map(
               (x) =>
-                `<button data-open="${esc(x.symbol)}" ${x.action === 'Left universe' ? 'disabled' : ''}>${esc(x.symbol)} · ${money(x.old_price)} → ${money(x.price)} · ${x.retained ? 'Retained' : esc(x.action)}</button>`,
+                `<button data-open="${esc(x.symbol)}" ${x.action === 'Left universe' ? 'disabled' : ''}>${x.old_symbol && x.old_symbol !== x.symbol ? esc(x.old_symbol) + ' → ' : ''}${esc(x.symbol)} · ${cash(x.old_price, x.old_currency)} → ${cash(x.price, x.currency)} · ${x.retained ? 'Retained' : esc(x.action)}</button>`,
             )
             .join('')
         : '') +
@@ -510,7 +495,7 @@ async function poll() {
       $('#empty').hidden = false;
       $('#empty').innerHTML = s.running
         ? '<h2>Collecting market data</h2><p>Prices, analyst estimates and SEC filings will appear as they arrive. You can leave this page open.</p>'
-        : '<h2>No saved research yet</h2><p>Run a screen to fetch S&amp;P 500 companies and build the first report.</p>';
+        : '<h2>No saved research yet</h2><p>Run a screen to fetch the configured listings and build the first report.</p>';
     }
     if (!s.running) followRefresh = false;
     status = s;

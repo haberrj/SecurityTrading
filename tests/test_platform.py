@@ -100,6 +100,8 @@ class PlatformTests(TestCase):
         )
         with self.v.tx() as t:
             self.assertEqual(len(t.items("watch", owner)), 1)
+            self.assertEqual(t.delete(owner, "watch", ""), 0)
+            self.assertEqual(len(t.items("watch", owner)), 1)
 
     def test_consent_mfa_reset_export_delete(self):
         owner = self.user()
@@ -248,6 +250,35 @@ class PlatformTests(TestCase):
             self.assertEqual(gen.call_count, 1)
             self.assertEqual(self.post("research", **query, question="new").status_code, 429)
         self.assertEqual(evaluate([dict(issued=1)], 2), {"count": 0})
+
+    def test_predictions_require_fixed_inputs_and_a_probability(self):
+        self.user()
+        answer = Answer(
+            thesis="t",
+            catalysts="c",
+            risks="r",
+            valuation="v",
+            uncertainty="high",
+            citations=[0],
+            abstain=False,
+        )
+        query = dict(symbol="FIX", report=1, task="prediction")
+        with (
+            patch.dict(
+                os.environ, ENABLE_AI="1", ENABLE_PREDICTION="1", AI_PREDICTION_DAILY_CALLS="3"
+            ),
+            patch("research.intelligence.generate", return_value=(answer, 42)) as gen,
+        ):
+            self.assertEqual(
+                self.post("research", **query, question="Add more optimism").status_code, 422
+            )
+            self.assertEqual(
+                self.post("research", **query, settings=dict(years=7)).status_code, 422
+            )
+            gen.assert_not_called()
+            self.assertEqual(self.post("research", **query).status_code, 502)
+            gen.return_value = (answer.model_copy(update={"probability": 0.55}), 42)
+            self.assertEqual(self.post("research", **query).json()["answer"]["probability"], 0.55)
 
     def test_contract_compatibility_and_security(self):
         schema = self.get("openapi.json")

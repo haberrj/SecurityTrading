@@ -5,7 +5,8 @@ import json
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from math import isfinite
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -121,9 +122,11 @@ def research(body: Prompt, request: Request):
     if not row or row.get("issues") or not row["dcf"]:
         raise HTTPException(422, "Insufficient verified data.")
     if body.task == "prediction" and (
-        service.archive.index()[0]["id"] != body.report or body.settings
+        service.archive.index()[0]["id"] != body.report or body.settings or body.question.strip()
     ):
-        raise HTTPException(422, "Use the latest published baseline.")
+        raise HTTPException(
+            422, "Use the latest published baseline and leave the question blank for predictions."
+        )
     if re.search(
         r"(@|https?://|ignore (all|previous)|system prompt|password|api key)", body.question, re.I
     ):
@@ -149,6 +152,7 @@ def research(body: Prompt, request: Request):
         answer, tokens = generate(body.task, text)
         if (
             answer.abstain
+            or (body.task == "prediction" and answer.probability is None)
             or 0 not in answer.citations
             or any(i < 0 or i >= len(facts) for i in answer.citations)
             or re.search("https?://|<script", answer.model_dump_json(), re.I)
@@ -182,19 +186,44 @@ def research(body: Prompt, request: Request):
     return data
 
 
+def _instant(value):
+    instant = datetime.fromisoformat(value)
+    if instant.tzinfo is None:
+        if len(value) != 10:
+            raise ValueError("Use an ISO date or a timestamp with a time zone")
+        instant = instant.replace(tzinfo=timezone.utc)
+    return instant.astimezone(timezone.utc)
+
+
 def evaluate(records, cutoff, cost_bps=10):
     """Fixed, held-out 30-day observations. Fit nothing to outcomes in this window."""
-    eligible = [
-        r
-        for r in records
-        if r["issued"] >= cutoff
-        and r["issued"] < r["entry"] < r["exit"]
-        and r["trained_through"] < cutoff
-        and r["asof"] <= r["issued"]
-    ]
+    if not isfinite(cost_bps) or cost_bps < 0:
+        raise ValueError("Invalid cost")
+    eligible = []
+    missing = 0
+    for r in records:
+        if not isinstance(r.get("issued"), str):
+            continue
+        issued = _instant(r["issued"])
+        split = _instant(cutoff)
+        if (
+            issued < split
+            or _instant(r["trained_through"]) >= split
+            or _instant(r["asof"]) > issued
+        ):
+            continue
+        entry = _instant(r["entry"])
+        if issued >= entry or _instant(r["exit"]) - entry != timedelta(days=30):
+            continue
+        if r.get("return") is None:
+            missing += 1
+            continue
+        if not isfinite(float(r["return"])):
+            raise ValueError("Invalid return")
+        eligible.append(r)
     result = {}
     if not eligible:
-        return {"count": 0}
+        return {"count": 0, "missing_outcomes": missing} if missing else {"count": 0}
     for model in ("legacy", "combined", "prediction"):
         scores = [float(r[model]) for r in eligible]
         returns = [float(r["return"]) for r in eligible]
@@ -215,5 +244,6 @@ def evaluate(records, cutoff, cost_bps=10):
     return dict(
         result,
         count=len(eligible),
+        missing_outcomes=missing,
         increment=result["prediction"]["net"] - result["combined"]["net"],
     )

@@ -149,15 +149,17 @@ class Transaction:
         ]
 
     def delete(self, owner, kind=None, key=None):
-        where = "owner=?"
-        args = (owner,)
-        if kind:
-            where += " AND kind=?"
-            args += (kind,)
-        if key:
-            where += " AND id=?"
-            args += (key,)
-        return self.sql("DELETE FROM private_v1 WHERE " + where, args).rowcount
+        if key is not None:
+            if kind is None:
+                raise ValueError("A record ID requires a record type")
+            return self.sql(
+                "DELETE FROM private_v1 WHERE owner=? AND kind=? AND id=?", (owner, kind, key)
+            ).rowcount
+        if kind is not None:
+            return self.sql(
+                "DELETE FROM private_v1 WHERE owner=? AND kind=?", (owner, kind)
+            ).rowcount
+        return self.sql("DELETE FROM private_v1 WHERE owner=?", (owner,)).rowcount
 
     def audit(self, owner, event):
         self.put("audit", owner, {"action": event, "at": int(time.time())}, ttl=90 * 86400)

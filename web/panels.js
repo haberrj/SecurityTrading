@@ -353,6 +353,9 @@ export async function render(view) {
   if (view === 'ai') {
     return (
       `<p>Generated analysis of ${esc(state.symbol)} · ${date(report.session)}. Answers may be wrong. Questions and financial evidence go to a model provider. Omit personal information.</p>` +
+      (state.session.flags.prediction
+        ? '<p>Experimental predictions use the latest published settings. Leave the question blank for that mode.</p>'
+        : '') +
       form(
         'ai',
         select('task', 'Mode', [

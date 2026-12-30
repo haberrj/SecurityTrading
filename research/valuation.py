@@ -118,6 +118,8 @@ def check_share_units(row):
 def dcf(row, settings=DEFAULT):
     years = row.get("financials", [])
     shares = row.get("shares")
+    if row["sector"] == "Unclassified":
+        return None, "A sector classification is required to select the cash-flow model."
     if row["sector"] in ("Financials", "Real Estate"):
         return None, "A bank, insurer or property company needs a sector-specific cash-flow model."
     if (

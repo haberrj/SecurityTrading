@@ -66,6 +66,7 @@ def urlopen(request, timeout):
         "finviz.com",
         "data.sec.gov",
         "www.sec.gov",
+        "www.nasdaqtrader.com",
         "query1.finance.yahoo.com",
         "raw.githubusercontent.com",
     }:
@@ -82,7 +83,8 @@ class HTTP:
         self.lock = threading.Lock()
         self.next_at = {}
         self.failures = {}
-        self.budget = int(os.getenv("REQUEST_LIMIT", "2200"))
+        default = "15000" if "nasdaq" in os.getenv("UNIVERSES", "").lower() else "2200"
+        self.budget = int(os.getenv("REQUEST_LIMIT", default))
 
     def pace(self, host):
         while True:
@@ -169,9 +171,13 @@ class CachedHTTP(HTTP):
         host = urlparse(url).hostname
         # Always check the common session and the close. Estimates and filings
         # have longer refresh intervals. A manual screen bypasses this cache.
-        ttl = {"data.sec.gov": 21600, "finviz.com": 10800, "raw.githubusercontent.com": 21600}.get(
-            host
-        )
+        ttl = {
+            "data.sec.gov": 21600,
+            "www.sec.gov": 21600,
+            "www.nasdaqtrader.com": 21600,
+            "finviz.com": 10800,
+            "raw.githubusercontent.com": 21600,
+        }.get(host)
         if not ttl:
             return super().get(url)
         now = int(time.time())

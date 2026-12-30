@@ -55,6 +55,14 @@ def snapshot(payload, symbol, now):
         eps_change=number(fields.get("EPS Y/Y TTM")),
         news=[],
     )
+    # Use these only when the membership data has no sector classification.
+    for key, prefix in (("vendor_sector", "sec_"), ("vendor_industry", "industry_")):
+        labels = doc.xpath(
+            '//a[contains(@class,"quote-header_category") and contains(@href,$prefix)]/@title',
+            prefix="f=" + prefix,
+        )
+        if labels:
+            info[key] = labels[0].strip()
     links = doc.xpath('//a[contains(@class,"tab-link") and starts-with(@href,"http")]/@href')
     if links:
         info["website"] = external(links[0])
