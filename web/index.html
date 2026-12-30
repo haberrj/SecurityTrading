@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Weekly research · SecurityTrading</title>
+    <link rel="icon" href="/static/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="wrap mast-inner">
+        <a class="brand" href="/"
+          ><img src="/static/mark.svg" width="32" height="32" alt="" />Security<span>Trading</span></a
+        >
+        <nav aria-label="Workspace">
+          <button id="home" aria-pressed="true">Research</button>
+          <button id="saved" aria-pressed="false">
+            <i data-icon="star"></i>Saved <b id="saved-count">0</b>
+          </button>
+        </nav>
+        <button id="method" aria-label="Methodology" class="with-icon">
+          <i data-icon="book"></i><span>Methodology</span>
+        </button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="title-row">
+        <div>
+          <h1>Weekly research</h1>
+          <div class="sub" id="asof">S&amp;P 500 · Equities · USD</div>
+        </div>
+        <div class="actions">
+          <label id="archive" class="select-box" hidden
+            ><i data-icon="calendar"></i
+            ><select id="report" aria-label="Report archive"></select
+            ><i data-icon="down"></i
+          ></label>
+          <button id="run" class="btn primary"><i data-icon="refresh"></i>Run screen</button>
+        </div>
+      </div>
+      <div id="banner" role="status" hidden></div>
+      <div id="empty" class="panel blank"><h2>Loading research…</h2></div>
+      <section id="workspace" hidden>
+        <div id="overview">
+          <div id="feature" class="panel"></div>
+          <section id="mix" class="panel" aria-label="Signal breakdown"></section>
+        </div>
+        <details id="changes" class="panel" hidden>
+          <summary>Changes since last week</summary>
+          <div></div>
+        </details>
+        <section id="screener" class="panel" aria-label="Stock screener">
+          <div class="filter-row">
+            <h2 id="table-title">Stock screener</h2>
+            <div class="tools">
+              <label class="search"
+                ><i data-icon="search"></i
+                ><input
+                  id="query"
+                  type="search"
+                  placeholder="Search stocks"
+                  autocomplete="off"
+                  aria-label="Search tickers or companies"
+                /><kbd>/</kbd></label
+              >
+              <label class="select-box"
+                ><i data-icon="filter"></i
+                ><select id="sector" aria-label="Filter by sector">
+                  <option value="">All sectors</option></select
+                ><i data-icon="down"></i
+              ></label>
+              <button id="csv" class="btn" aria-label="Export filtered CSV">
+                <i data-icon="download"></i><span>CSV</span>
+              </button>
+            </div>
+          </div>
+          <div id="tabs" aria-label="Filter by signal"></div>
+          <div class="scroll">
+            <table id="grid">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div id="no-results" class="blank" hidden></div>
+          <div id="page">
+            <span id="results"></span>
+            <div>
+              <button data-page="-1" aria-label="Previous page"><i data-icon="left"></i></button>
+              <span id="page-num"></span
+              ><button data-page="1" aria-label="Next page"><i data-icon="right"></i></button>
+            </div>
+          </div>
+        </section>
+      </section>
+      <footer>
+        <span>Research estimates only. No trades are placed. I’m not a financial advisor.</span
+        ><span id="schedule"></span>
+      </footer>
+    </main>
+    <dialog id="drawer" aria-labelledby="dialog-title">
+      <div class="drawer-head">
+        <span id="dialog-title"></span
+        ><button id="close" aria-label="Close dialog"><i data-icon="close"></i></button>
+      </div>
+      <article id="content"></article>
+    </dialog>
+    <noscript>Enable JavaScript to view the research dashboard.</noscript>
+  </body>
+</html>

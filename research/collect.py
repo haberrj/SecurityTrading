@@ -1,0 +1,90 @@
+"""Download the whole index, retaining failed rows and a common session cutoff."""
+
+import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+from .filings import days, extract, results_filing
+from .market import NY, history, snapshot
+from .network import HTTP, UNIVERSE, chart_url, facts_url, members, snapshot_url
+from .report import rank
+from .valuation import analyze
+
+log = logging.getLogger(__name__)
+
+
+def collect(now, progress, client=None, on_row=None):
+    client = client or HTTP()
+    companies = members(client.get(UNIVERSE))
+    groups = {}
+    for company in companies:
+        groups.setdefault(company["cik"], []).append(company)
+    if not 490 <= len(groups) <= 510 or len(companies) > 540:
+        raise ValueError("Unexpected index size. The previous report is unchanged.")
+    today = now.astimezone(NY).date().isoformat()
+    session = history(client.get(chart_url("SPY")), "SPY", now)["close_date"]
+    if days(session, today) > 4:
+        raise ValueError("The reference session is stale.")
+
+    def download(label, url, fn, *args):
+        try:
+            return fn(client.get(url), *args), None
+        except Exception as exc:
+            # One vendor or one atypical issuer must not drop a constituent.
+            log.warning("%s: %s (%s)", url, exc, type(exc).__name__)
+            return {}, f"{label} unavailable ({type(exc).__name__})."
+
+    with (
+        ThreadPoolExecutor(6) as prices,
+        ThreadPoolExecutor(4) as estimates,
+        ThreadPoolExecutor(5) as filings,
+    ):
+        jobs = {}
+        for company in companies:
+            symbol = company["symbol"]
+            company["issues"] = []
+            jobs[
+                prices.submit(download, "Daily closes", chart_url(symbol), history, symbol, now)
+            ] = [company]
+            jobs[
+                estimates.submit(
+                    download, "Analyst data", snapshot_url(symbol), snapshot, symbol, now
+                )
+            ] = [company]
+        for cik, group in groups.items():
+            jobs[filings.submit(download, "SEC facts", facts_url(cik), extract, cik, today)] = group
+        remaining = {c["symbol"]: 3 for c in companies}
+        progress(0, len(jobs))
+        for i, job in enumerate(as_completed(jobs), start=1):
+            values, problem = job.result()
+            for row in jobs[job]:
+                row.update(values)
+                if problem:
+                    row["issues"].append(problem)
+                remaining[row["symbol"]] -= 1
+                if on_row and not remaining[row["symbol"]]:
+                    on_row(row, session)
+            progress(i, len(jobs))
+    coverage = [
+        sum(r.get("close_date") == session for r in companies),
+        sum("eps" in r for r in companies),
+        sum("financials" in r for r in companies),
+    ]
+    if any(n / len(companies) < floor for n, floor in zip(coverage, (0.8, 0.65, 0.60))):
+        raise ValueError(
+            f"Feed outage. Received {coverage[0]} prices, {coverage[1]} quotes, {coverage[2]} filings."
+        )
+    # Optional primary-source reading for the shortlist only. A missing exhibit
+    # must neither change a valuation nor mutate a provisional row being read.
+    picks = rank([analyze(row, session) for row in companies])
+    for i, row in enumerate(companies):
+        if row["symbol"] in picks:
+            cik = row["cik"]
+            extra, _ = download(
+                "Results filing",
+                f"https://data.sec.gov/submissions/CIK{cik}.json",
+                results_filing,
+                cik,
+                today,
+            )
+            companies[i] = {**row, **extra}
+    return companies, session

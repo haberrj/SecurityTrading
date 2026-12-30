@@ -127,3 +127,9 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# Local research database and runtime state
+/data/
+*.sqlite3*
+.env.*
+!.env.example

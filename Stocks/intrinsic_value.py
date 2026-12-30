@@ -1,48 +1,63 @@
-#!/usr/bin/python3
+"""Ron Haber's original earnings multiple screen, with explicit intermediates."""
 
-# Author: Ron Haber
-# Date 21.12.2020
-# This script will calculate the intrinsic values of the companies that have been collected
+import json
+from math import isfinite
+from pathlib import Path
 
-import os, sys
-import json, csv
-import pandas as pd 
-import yfinance as yf
-import argparse
-import stock_info as sinfo 
+
+def legacy_steps(eps, gr, min_rr=0.10, safety_margin=0.95, pe_ratio=None, timeframe=5):
+    """gr is in percentage points, e.g. 12 for 12%, as in the 2020 CLI."""
+    multiple = min(pe_ratio, 2 * gr)
+    # Retain range(1, timeframe) and original operation order for exact CLI parity.
+    projected = eps
+    for _ in range(1, timeframe):
+        projected *= 1 + gr / 100
+    terminal = projected * multiple
+    present = terminal
+    for _ in range(1, timeframe):
+        present /= 1 + min_rr
+    return dict(
+        years=timeframe - 1,
+        multiple=multiple,
+        projected=projected,
+        terminal=terminal,
+        present=present,
+        threshold=present * safety_margin,
+    )
+
 
 def CalculateIntrinsicValue(eps, gr, min_rr, safety_margin, pe_ratio, timeframe):
-    # timeframe is time in years (to be changed later)
-    if((2*gr) < pe_ratio):
-        pe_ratio = 2*gr
-    for i in range(1, timeframe):
-        eps = eps * (1+(gr/100.00))
-    value = eps * pe_ratio
-    for i in range(1, timeframe):
-        value = value/(1+min_rr)
-    final_price = value * safety_margin
-    return final_price
+    return legacy_steps(eps, gr, min_rr, safety_margin, pe_ratio, timeframe)["threshold"]
+
+
+def legacy(price, eps, pe, growth):
+    """Website boundary uses decimal growth. None means the screen is inapplicable."""
+    if any(v is None or not isfinite(v) or v <= 0 for v in (price, eps, pe, growth)):
+        return None
+    result = legacy_steps(eps, growth * 100, pe_ratio=pe)
+    target = result["threshold"]
+    result["signal"] = "Buy" if price < target else "Sell" if price > target else "Hold"
+    return result
+
 
 def GetRelevantIntrinsicValueData(direc, symbol, safety_margin, rate_of_return, timeframe):
-    new_direc = direc + symbol + "/" + symbol + "_quote_table.json"
-    with open(new_direc, "r") as json_file:
-        data = json.load(json_file)
-    # print(data)
-    pe_ratio = float(data["PE Ratio (TTM)"])
-    eps = float(data["EPS (TTM)"])
-    gr = float(sinfo.Get5YearGrowthRate(symbol))
-    current_price = float(data["Quote Price"])
-    intrinsic_value = CalculateIntrinsicValue(eps, gr, rate_of_return, safety_margin, pe_ratio, timeframe)
-    output = {
+    # The old CSV runner installs stock_info as a sibling script.
+    import stock_info
+
+    path = Path(direc) / symbol / f"{symbol}_quote_table.json"
+    data = json.loads(path.read_text())
+    price = float(data["Quote Price"])
+    threshold = CalculateIntrinsicValue(
+        float(data["EPS (TTM)"]),
+        float(stock_info.Get5YearGrowthRate(symbol)),
+        rate_of_return,
+        safety_margin,
+        float(data["PE Ratio (TTM)"]),
+        timeframe,
+    )
+    return {
         "symbol": symbol,
-        "current_price": current_price,
-        "intrinsic_price": intrinsic_value,
-        "output": 0
+        "current_price": price,
+        "intrinsic_price": threshold,
+        "output": 2 if price > threshold else 1 if price < threshold else 0,
     }
-    if(current_price > intrinsic_value):
-        output["output"] = 2 # Sell
-    elif(current_price < intrinsic_value):
-        output["output"] = 1 # Buy
-    else:
-        output["output"] = 0 # Do Nothing
-    return output

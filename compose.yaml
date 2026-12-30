@@ -1,0 +1,14 @@
+services:
+  dashboard:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
+      SCHEDULED: ${SCHEDULED:-1}
+    volumes:
+      - reports:/app/data
+    restart: unless-stopped
+
+volumes:
+  reports:
