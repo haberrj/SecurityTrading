@@ -2,7 +2,7 @@ import {
   icon,
   esc,
   num,
-  money,
+  money as usd,
   pct,
   compact,
   date,
@@ -15,6 +15,14 @@ import {
   assumptionSummary,
 } from './ui.js';
 
+function amount(row) {
+  return (value) =>
+    value == null
+      ? '—'
+      : (row.currency || 'USD') === 'USD'
+        ? usd(value)
+        : new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency }).format(value);
+}
 function link(url, label) {
   return /^https?:\/\//i.test(url || '')
     ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ${icon('out')}</a>`
@@ -28,6 +36,7 @@ function matrix(labels, rows) {
     <tbody>${rows.map((row) => `<tr>${row.map((v) => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 function legacy(r) {
+  const money = amount(r);
   const x = r.legacy;
   return group(
     'Original earnings calculation',
@@ -54,12 +63,13 @@ function legacy(r) {
 }
 
 function cashFlows(r) {
+  const money = amount(r);
   const x = r.dcf,
     years = r.financials || [];
   const fundamentals = group(
     'Cash flow and capital allocation',
     `
-    <p>Annual filings in millions of USD. Diluted share counts are also in millions.</p>
+    <p>Annual filings in millions of ${esc(r.currency || 'USD')}. Diluted share counts are also in millions.</p>
     ${
       years.length
         ? matrix(
@@ -103,7 +113,7 @@ function cashFlows(r) {
   const cash = group(
     `${r.assumptions.years}-year discounted cash flow`,
     `
-    <p>Normalized equity cash flow assumes zero net new borrowing. Median annual cash after capex of $${num(x.normalized, 0)} divided by ${num(r.shares, 0)} diluted shares gives <b>${money(x.cash)} per share</b>. No second debt adjustment.</p>
+    <p>Normalized equity cash flow assumes zero net new borrowing. Median annual cash after capex of ${money(x.normalized)} divided by ${num(r.shares, 0)} diluted shares gives <b>${money(x.cash)} per share</b>. No second debt adjustment.</p>
     <p>Two-year cash flow per share growth was ${pct(x.trend)} and trailing revenue growth was ${pct(r.revenue_growth)}. Each available input is limited to −10% through 12%. The average is capped at −5% through 10%, giving ${pct(x.base.growth)} annual base growth.</p>
     ${matrix(
       ['Year', 'Bear CF', 'Base CF', 'Bull CF', 'Factor', 'Base PV'],
@@ -147,6 +157,7 @@ function cashFlows(r) {
 }
 
 export function sensitivity(row) {
+  const money = amount(row);
   const form = document.querySelector('#sensitivity');
   if (!form) return;
   const fields = [...form.querySelectorAll('input')],
@@ -187,6 +198,10 @@ export function sensitivity(row) {
 function sources(r) {
   const ticker = r.symbol.replaceAll('.', '-');
   return `<section class="sources"><h3>Sources and dates</h3>
+    ${Object.entries(r.source_times || {})
+      .filter(([, v]) => v)
+      .map(([k, v]) => `<p>${esc(k)} fetched ${new Date(v * 1000).toLocaleString()}</p>`)
+      .join('')}
     <p>Screen started ${date(r.retrieved)} at ${esc(r.retrieved.slice(11, 16))} Berlin time. Estimates may update without a published timestamp.</p>
     ${link(`https://finance.yahoo.com/quote/${ticker}/history/`, 'Yahoo Finance · ' + date(r.close_date) + ' close')}
     ${link('https://finviz.com/quote.ashx?t=' + ticker, 'Finviz · TTM figures and five-year EPS estimate')}
@@ -199,9 +214,12 @@ function sources(r) {
 }
 
 export function researchNote(r, saved) {
+  const money = amount(r);
   const x = r.dcf,
     n = r.note,
     prev = r.previous;
+  if (r.fund)
+    return `<h2>${esc(r.symbol)} · ETF</h2><p>${esc(r.name)} · ${esc(r.currency)} · ${date(r.close_date)}</p><div class="metrics">${metric('Price', money(r.price))}${metric('NAV', money(r.fund.nav))}${metric('Premium', pct(r.fund.premium))}${metric('Expense ratio', pct(r.fund.expense_ratio))}${metric('Tracking difference', pct(r.fund.tracking_difference))}${metric('Yield', pct(r.yield_rate))}</div><p>Compare NAV premium, fund costs and tracking difference with the underlying index. Equity DCF is disabled for funds.</p>`;
   const dates = r.history || [];
   return `<div class="stock-head"><h2>${esc(r.symbol)} ${badge(r.action)}</h2>${star(r.symbol, saved)}</div>
     <p class="stock-name">${esc(r.name)} · ${esc(r.industry)}</p>

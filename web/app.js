@@ -16,6 +16,8 @@ import {
 } from './ui.js';
 import { researchNote, methodology, sensitivity } from './detail.js';
 import { setupDCF } from './dcf.js';
+import { connect, market, noteTools, state, toggleSaved } from './hub.js';
+import { advanced, cash, when } from './tools.js';
 
 const size = 25;
 const filters = ['All', ...actions, 'Sleepers', 'Dividends'];
@@ -97,12 +99,12 @@ function overview() {
       <div class="feature-body">
         <div><div class="feature-ticker">${esc(pick.symbol)} ${badge(pick.action)}</div>
           <div class="company">${esc(pick.name)}</div>
-          <div class="featured-price">${money(pick.price)} <small class="${tone(pick.week_change)}">${pct(pick.week_change, true)} 1W</small></div>
+          <div class="featured-price">${cash(pick.price, pick.currency)} <small class="${tone(pick.week_change)}">${pct(pick.week_change, true)} 1W</small></div>
         </div>
         <div class="chart">${spark(pick.trend, 'dark')}<div><span>3 months</span><span>${date(pick.close_date, false)}</span></div></div>
       </div>
       <div class="feature-foot">
-        ${metric('Entry limit', money(pick.entry))}${metric('DCF value', money(pick.fair))}${metric('Safety margin', pct(pick.mos))}
+        ${metric('Entry limit', cash(pick.entry, pick.currency))}${metric('DCF value', cash(pick.fair, pick.currency))}${metric('Safety margin', pct(pick.mos))}
         <span class="view">Research ${icon('arrow')}</span>
       </div></button>`
       : `<div class="quiet"><h2>${r.provisional ? 'First results are available' : 'No stocks to highlight'}</h2>
@@ -147,9 +149,11 @@ function matches(r, filter) {
 }
 function pool(only = dcfOnly) {
   const q = $('#query').value.toLowerCase().trim();
+  const f = Object.fromEntries(new FormData($('#filters')));
   return report.rows.filter(
     (r) =>
       (!only || r.below_dcf_limit) &&
+      advanced(r, f) &&
       (!savedOnly || saved.has(r.symbol)) &&
       (!$('#sector').value || $('#sector').value === r.sector) &&
       [r.name, r.symbol, r.industry].some((t) => t.toLowerCase().includes(q)),
@@ -178,7 +182,7 @@ function table() {
     rows = filtered(),
     pages = Math.max(1, Math.ceil(rows.length / size));
   page = Math.min(page, pages);
-  $('#saved').setAttribute('aria-label', savedOnly ? 'Return to all research' : 'Show saved stocks');
+  $('#saved').setAttribute('title', savedOnly ? 'Return to all research' : 'Show saved stocks');
   $('#table-title').textContent = savedOnly ? 'Saved stocks' : 'Stock screener';
   $('#dcf-filter').setAttribute('aria-pressed', dcfOnly);
   $('#dcf-count').textContent = pool(false).filter((r) => r.below_dcf_limit).length;
@@ -210,9 +214,9 @@ function table() {
       (r) => `<tr data-open="${esc(r.symbol)}">
     <td class="c-symbol"><div class="ticker">${star(r.symbol, saved.has(r.symbol))}<button data-open="${esc(r.symbol)}"><b>${esc(r.symbol)}</b><span>${esc(r.name)}</span></button></div></td>
     <td class="c-action">${badge(r.action)}</td>
-    <td class="c-price">${money(r.price)}</td><td class="c-week_change ${tone(r.week_change)}">${pct(r.week_change, true)}</td>
+    <td class="c-price">${cash(r.price, r.currency)}</td><td class="c-week_change ${tone(r.week_change)}">${pct(r.week_change, true)}</td>
     <td class="c-trend">${spark(r.trend)}</td>
-    <td class="c-entry">${money(dcfOnly ? r.threshold : r.entry)}</td><td class="c-fair">${money(r.fair)}</td>
+    <td class="c-entry">${cash(dcfOnly ? r.threshold : r.entry, r.currency)}</td><td class="c-fair">${cash(r.fair, r.currency)}</td>
     <td class="c-mos ${tone(r.mos)}">${pct(r.mos)}</td><td class="c-yield_rate">${pct(r.yield_rate)}</td>
     <td>${icon('right')}</td></tr>`,
     )
@@ -241,6 +245,7 @@ function select(filter = 'All') {
     active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 function workspace(only) {
+  $('#filters').reset();
   savedOnly = only;
   dcfOnly = false;
   $('#home').setAttribute('aria-pressed', !only);
@@ -259,6 +264,8 @@ function download() {
     'action',
     'close_date',
     'price',
+    'currency',
+    'exchange',
     'week_change',
     'pe',
     'eps',
@@ -288,14 +295,28 @@ function download() {
   const { years, required_return, margin_of_safety } = report.assumptions;
   const lines = [
     fields
-      .concat('legacy_signal', 'legacy_threshold', 'dcf_years', 'dcf_required_return', 'dcf_margin_of_safety')
+      .concat(
+        'legacy_signal',
+        'legacy_threshold',
+        'dcf_years',
+        'dcf_required_return',
+        'dcf_margin_of_safety',
+        'risk_warning',
+      )
       .join(','),
   ];
   for (const r of filtered())
     lines.push(
       fields
         .map((k) => r[k])
-        .concat(r.legacy?.signal, r.legacy?.threshold, years, required_return, margin_of_safety)
+        .concat(
+          r.legacy?.signal,
+          r.legacy?.threshold,
+          years,
+          required_return,
+          margin_of_safety,
+          state.session.notice,
+        )
         .map(quote)
         .join(','),
     );
@@ -323,7 +344,14 @@ async function openNote(symbol) {
     const query = scenarioQuery(report.original_assumptions ? report.assumptions : null);
     const data = await get(`reports/${report.id}/${encodeURIComponent(symbol)}${query}`);
     if (id === noteId) {
-      dialog('Research note', researchNote(data, saved.has(symbol)));
+      const mark = state.market.valuation === report.id && state.market.marks[symbol];
+      const quote = mark
+        ? `<p>${esc(mark.status)} · ${cash(mark.price, mark.currency)} · ${when(mark.asof)} · Margin ${pct(data.dcf ? 1 - mark.price / data.dcf.base.fair : null)} · Upside ${pct(data.dcf ? data.dcf.base.fair / mark.price - 1 : null, true)} · Valued ${when(mark.valuation_at)}</p>`
+        : '';
+      dialog(
+        'Research note',
+        (report.provisional ? '' : noteTools(data)) + quote + researchNote(data, saved.has(symbol)),
+      );
       sensitivity(data);
     }
   } catch (e) {
@@ -331,11 +359,20 @@ async function openNote(symbol) {
   }
 }
 
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   const el = e.target.closest('button, tr[data-open]');
   if (!el) return;
   const d = el.dataset;
   if (d.save) {
+    try {
+      if (await toggleSaved(d.save)) {
+        if (el.closest('dialog')) el.outerHTML = star(d.save, saved.has(d.save));
+        return;
+      }
+    } catch (error) {
+      message(error.message);
+      return;
+    }
     if (saved.has(d.save)) saved.delete(d.save);
     else saved.add(d.save);
     try {
@@ -353,6 +390,7 @@ document.addEventListener('click', (e) => {
     overview();
   } else if (d.filter) {
     if (el.closest('#mix')) {
+      $('#filters').reset();
       $('#query').value = '';
       $('#sector').value = '';
       dcfOnly = false;
@@ -389,6 +427,8 @@ $('#query').oninput = $('#sector').onchange = () => {
   page = 1;
   table();
 };
+$('#filters').oninput = $('#query').oninput;
+$('#filters').onsubmit = (e) => e.preventDefault();
 document.addEventListener('keydown', (e) => {
   if (e.key === '/' && !$('dialog[open]') && document.activeElement !== $('#query')) {
     e.preventDefault();
@@ -416,11 +456,16 @@ async function load(id, settings) {
   $('#workspace').hidden = false;
   $('#empty').hidden = true;
   $('#asof').textContent =
-    `S&P 500 · ${date(data.session)} close · USD · ${data.modeled} of ${data.rows.length} fully screened`;
+    `${data.rows.some((r) => r.universes?.some((s) => s !== 'sp500')) ? 'All listings' : 'S&P 500'} · ${date(data.session)} close · ${data.modeled} of ${data.rows.length} fully screened`;
   $('#report').value = id;
   updateDCF();
   overview();
   table();
+  market()
+    .then(table)
+    .catch(() => {
+      $('#ticker').hidden = true;
+    });
 }
 $('#report').onchange = $('#restore').onclick = () => {
   followRefresh = false;
@@ -441,7 +486,9 @@ async function poll() {
       (!report.original_assumptions && report.id === status?.reports[0]?.id);
     $('#run').disabled = s.running;
     $('#run').classList.toggle('running', s.running);
-    $('#schedule').textContent = s.scheduled ? 'Mondays at 09:00 · Europe/Berlin' : 'Manual refresh';
+    $('#schedule').textContent = s.scheduled
+      ? `Next refresh · ${when(s.next_run)} · ${s.stage}`
+      : 'Manual refresh';
     $('#archive').hidden = !latest;
     if (updated || !report) {
       $('#report').innerHTML = s.reports
@@ -495,7 +542,40 @@ const updateDCF = setupDCF({
 });
 $('#run').onclick = () =>
   startScreen(report?.assumptions || status.defaults).catch((e) => message(e.message));
+await connect({
+  dialog,
+  message,
+  report: () => report,
+  saved: () => saved,
+  setSaved: (values) => {
+    saved = values;
+    $('#saved-count').textContent = saved.size;
+    table();
+  },
+  filters: () => ({
+    ...Object.fromEntries([...new FormData($('#filters'))].filter(([, value]) => value !== '')),
+    query: $('#query').value,
+    sector: $('#sector').value,
+    below: dcfOnly,
+    tab,
+    dcf: report.assumptions,
+  }),
+  apply: async (f) => {
+    if (f.dcf) await load(report.id, f.dcf);
+    for (const input of $('#filters').elements) input.value = f[input.name] ?? '';
+    $('#query').value = f.query;
+    $('#sector').value = f.sector;
+    dcfOnly = f.below;
+    select(f.tab);
+  },
+});
 await poll();
+setInterval(() => {
+  if (!document.hidden)
+    market().catch(() => {
+      $('#ticker').hidden = true;
+    });
+}, 60000);
 setInterval(() => {
   if (!document.hidden) poll();
 }, 7000);

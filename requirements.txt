@@ -2,3 +2,11 @@ fastapi==0.141.1
 uvicorn==0.52.1
 lxml==6.1.1
 tzdata>=2025.2
+argon2-cffi==25.1.0
+cryptography==51.0.1
+defusedxml==0.7.1
+exchange_calendars==4.13.4
+psycopg[binary]==3.3.11
+PyOTP==2.12.5
+stripe==17.2.0
+httpx==0.28.1

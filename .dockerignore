@@ -5,3 +5,11 @@ data/
 *.sqlite3*
 .venv/
 tests/
+
+*.accounts
+*.account_keys
+*.account_index_key
+*.backup
+.secrets/
+node_modules/
+.artifacts/

@@ -1,13 +1,28 @@
 services:
   dashboard:
-    build: .
+    image: ${RESEARCH_IMAGE:-securitytrading:local}
+    build:
+      context: .
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${PORT:-8000}:8000"
+    env_file:
+      - path: ${RUNTIME_ENV:-.env}
+        required: false
     environment:
+      APP_ENV: ${APP_ENV:-development}
       SEC_USER_AGENT: ${SEC_USER_AGENT:-}
       SCHEDULED: ${SCHEDULED:-1}
     volumes:
       - reports:/app/data
+      - ${SECRETS_DIR:-./.secrets}:/run/secrets:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
     restart: unless-stopped
 
 volumes:

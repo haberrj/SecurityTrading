@@ -203,7 +203,21 @@ def analyze(raw, session, settings=DEFAULT):
     if not statement or days(statement, session) > 155 or row.get("newer_eps"):
         issues.append("Cash-flow data may be out of date.")
     share_issue = check_share_units(row)
-    model, issue = (None, share_issue) if share_issue else dcf(row, settings)
+    if row.get("instrument") == "etf":
+        earnings = None
+        model, issue = (
+            None,
+            "Fund analysis uses NAV, costs and tracking difference. Equity signals are withheld.",
+        )
+        nav = row.get("nav")
+        row["fund"] = {
+            "premium": price / nav - 1 if price and nav and nav > 0 else None,
+            "expense_ratio": row.get("expense_ratio"),
+            "tracking_difference": row.get("tracking_difference"),
+            "nav": nav,
+        }
+    else:
+        model, issue = (None, share_issue) if share_issue else dcf(row, settings)
     if issue:
         issues.append(issue)
     ttm, income, shares = (row.get(k) for k in ("ttm_fcf", "ttm_income", "shares"))

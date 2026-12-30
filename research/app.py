@@ -13,9 +13,11 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import accounts, billing, delivery, intelligence, operations, workspace
 from .archive import Archive
 from .service import Service
 from .valuation import DCFSettings
+from .vault import Vault, environment
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 
@@ -31,14 +33,56 @@ def create_app(service=None):
     async def lifespan(app):
         service.stop.clear()
         timer = threading.Thread(target=service.schedule, daemon=True)
+        threads = []
         if service.scheduled:
-            timer.start()
+            threads.append(timer)
+        if os.getenv("BACKGROUND", "1" if service.scheduled else "0") == "1":
+            threads.append(
+                threading.Thread(
+                    target=service.jobs.work,
+                    args=(
+                        "monitor",
+                        lambda: operations.incidents(service, app.state.vault),
+                        service.stop,
+                        300,
+                    ),
+                    daemon=True,
+                    name="monitor",
+                )
+            )
+            for name, task, period in service.jobs.tasks(app.state.vault):
+                threads.append(
+                    threading.Thread(
+                        target=service.jobs.work,
+                        args=(name, task, service.stop, period),
+                        daemon=True,
+                        name=name,
+                    )
+                )
+        for thread in threads:
+            thread.start()
         yield
         service.stop.set()
-        if timer.is_alive():
-            timer.join(timeout=2)
+        for thread in threads:
+            thread.join(timeout=2)
 
-    app = FastAPI(title="SecurityTrading", lifespan=lifespan, docs_url=None, redoc_url=None)
+    if environment() == "production":
+        from .release import check
+
+        check()
+    app = FastAPI(
+        title="Securities Analysis",
+        version="1.0.0",
+        openapi_url="/api/v1/openapi.json",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+    )
+    app.state.vault = Vault(service.archive)
+    app.state.service = service
+    app.middleware("http")(operations.middleware)
+    for module in (accounts, delivery, workspace, billing, intelligence, operations):
+        app.include_router(module.router)
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 
     @app.middleware("http")
@@ -61,6 +105,7 @@ def create_app(service=None):
     def health():
         return {"ok": True}
 
+    @app.get("/api/v1/status")
     @app.get("/api/status")
     def status():
         return service.status()
@@ -82,6 +127,7 @@ def create_app(service=None):
             raise HTTPException(404, "Report unavailable")
         return data
 
+    @app.get("/api/v1/reports/{report_id}")
     @app.get("/api/reports/{report_id}")
     def report(report_id: int, request: Request, settings: Annotated[DCFSettings, Query()]):
         data = report_for(report_id, request, settings)
@@ -112,6 +158,20 @@ def create_app(service=None):
             "growth",
             "conversion",
             "financial_date",
+            "currency",
+            "exchange",
+            "security_id",
+            "universes",
+            "instrument",
+            "fund",
+            "debt_equity",
+            "roic",
+            "margin",
+            "revenue_growth",
+            "eps_change",
+            "long_debt_to_cash",
+            "high",
+            "low",
             "cautions",
             "issues",
             "previous",
@@ -136,6 +196,7 @@ def create_app(service=None):
             )
         return dict(data, rows=compact)
 
+    @app.get("/api/v1/reports/{report_id}/{symbol}")
     @app.get("/api/reports/{report_id}/{symbol}")
     def detail(
         report_id: int, symbol: str, request: Request, settings: Annotated[DCFSettings, Query()]

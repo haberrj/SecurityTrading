@@ -4,8 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Securities Analysis · SecurityTrading</title>
+    <meta
+      name="description"
+      content="Compare equity valuations, explore discounted cash flows and record hypothetical investment decisions in Securities Analysis."
+    />
+    <script src="/static/theme.js"></script>
     <link rel="icon" href="/static/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/workspace.css" />
     <script type="module" src="/static/app.js"></script>
   </head>
   <body>
@@ -23,9 +29,32 @@
         <button id="method" aria-label="Methodology" class="with-icon">
           <i data-icon="book"></i><span>Methodology</span>
         </button>
+        <select id="theme" aria-label="Color theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+        <button id="account" data-view="account">Sign in</button>
       </div>
     </header>
+    <div class="rail">
+      <div class="wrap shortcuts" aria-label="Research tools">
+        <button data-view="compare">Compare</button><button data-view="watch">Watchlists</button>
+        <button data-view="portfolio">Paper portfolio</button
+        ><button data-view="journal">Thesis journal</button>
+        <button data-view="performance">Performance</button
+        ><button data-view="calendar">Calendar &amp; news</button> <button data-view="inbox">Inbox</button
+        ><button data-view="help">Help &amp; updates</button> <button data-view="privacy">Privacy</button
+        ><button hidden id="admin" data-view="admin">Admin</button>
+      </div>
+    </div>
     <main class="wrap">
+      <div id="ticker" aria-label="Market prices" hidden></div>
+      <button id="warning" class="risk" data-view="privacy">
+        Capital at risk · Estimates can be wrong or stale. Hypothetical returns are not guaranteed. Read
+        disclosures.
+      </button>
+      <aside id="sponsor" hidden></aside>
       <div class="title-row">
         <div>
           <h1>Securities Analysis</h1>
@@ -39,7 +68,7 @@
               ><i data-icon="down"></i
             ></label>
             <button id="configure" class="btn" aria-haspopup="dialog" aria-label="DCF settings" disabled>
-              <i data-icon="filter"></i>DCF<span>settings</span>
+              <i data-icon="filter"></i>DCF <span>settings</span>
             </button>
             <button
               id="run"
@@ -101,6 +130,42 @@
               </button>
             </div>
           </div>
+          <details id="advanced">
+            <summary>Advanced filters</summary>
+            <form id="filters" class="form-grid">
+              <label
+                >Universe<select name="universe">
+                  <option value="">All listings</option>
+                  <option value="sp500">S&amp;P 500</option>
+                  <option value="nasdaq">NASDAQ</option>
+                  <option value="canada">Canada</option>
+                  <option value="europe">Europe</option>
+                  <option value="etf">ETFs</option>
+                </select></label
+              >
+              <label>Minimum cap (bn)<input name="cap" type="number" step="any" min="0" /></label>
+              <label>Maximum P/E<input name="pe" type="number" step="any" /></label>
+              <label>Minimum yield (%)<input name="yield_rate" type="number" step="any" /></label>
+              <label>Maximum debt/equity<input name="debt_equity" type="number" step="any" /></label>
+              <label>Minimum EPS growth (%)<input name="growth" type="number" step="any" /></label>
+              <label>Minimum net margin (%)<input name="margin" type="number" step="any" /></label>
+              <label>Minimum safety (%)<input name="mos" type="number" step="any" /></label>
+              <label
+                >Event<select name="event">
+                  <option value="">Any</option>
+                  <option>earnings</option>
+                  <option>dividend</option>
+                  <option>insider</option>
+                  <option>split</option>
+                  <option>filing</option>
+                </select></label
+              >
+            </form>
+            <div class="row">
+              <button class="btn" data-view="filters">Save or load filters</button
+              ><button class="btn" data-reset>Clear all</button>
+            </div>
+          </details>
           <div id="tabs" aria-label="Filter by signal"></div>
           <div class="scroll">
             <table id="grid">
@@ -131,6 +196,7 @@
           <button type="button" id="cancel-dcf" aria-label="Close settings"><i data-icon="close"></i></button>
         </div>
         <div class="dcf-body">
+          <p class="risk">Capital at risk. DCF estimates can change sharply with assumptions.</p>
           <div class="settings-summary">
             <span>Cash-flow assumptions</span>
             <button type="button" id="reset-dcf">Reset to standard</button>
@@ -215,7 +281,38 @@
         <span id="dialog-title"></span
         ><button id="close" aria-label="Close dialog"><i data-icon="close"></i></button>
       </div>
+      <div id="drawer-risk" class="risk">
+        Capital at risk · Check dates and assumptions. No guaranteed returns.
+      </div>
       <article id="content"></article>
+    </dialog>
+    <dialog id="welcome" aria-labelledby="welcome-title">
+      <h2 id="welcome-title">Before you explore</h2>
+      <p>
+        Capital is at risk, including total loss. Market data can be stale and models can be wrong.
+        Hypothetical performance guarantees nothing. Do independent research and seek qualified advice.
+        Signals are research classifications. No automatic trades.
+      </p>
+      <p lang="de">
+        Kapitalverlust bis zum Totalverlust ist möglich. Kurse können veraltet und Modelle fehlerhaft sein.
+        Simulierte Ergebnisse sind keine Garantie. Prüfen Sie die Daten selbst und holen Sie qualifizierten
+        Rat ein. Es erfolgen keine automatischen Transaktionen.
+      </p>
+      <p>
+        Only essential storage is needed for sessions and your choices. Optional processing is off by default.
+        Change choices anytime in Privacy.
+      </p>
+      <div id="choices"></div>
+      <label class="inline"
+        ><input type="checkbox" id="acknowledge" />I understand these risks. My statutory rights remain
+        unchanged.</label
+      >
+      <div class="row">
+        <button class="btn" data-consent="no">Reject optional</button
+        ><button class="btn" data-consent="yes">Accept optional</button
+        ><button class="btn" data-consent="custom">Save choices</button>
+      </div>
+      <p id="consent-error" role="alert"></p>
     </dialog>
     <noscript>Enable JavaScript to view the research dashboard.</noscript>
   </body>

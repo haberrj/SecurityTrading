@@ -93,7 +93,13 @@ class Archive:
         if index and session < index[0]["session"]:
             raise ValueError("Source returned an older session than the archive.")
         report = build(observations, session, self.prior(week), settings)
-        report.update(started=started, week=week)
+        report.update(
+            started=started,
+            week=week,
+            version=2,
+            published=datetime.now(BERLIN).isoformat(timespec="seconds"),
+            benchmark=observations[0].get("benchmark") if observations else None,
+        )
         data = zlib.compress(json.dumps(report, allow_nan=False, separators=(",", ":")).encode())
         with closing(sqlite3.connect(self.path)) as db, db:
             result = db.execute(

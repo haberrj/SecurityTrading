@@ -63,6 +63,7 @@ CHECKS = {
 def note(row, settings=DEFAULT):
     """State the evidence and what would disprove the screen, even for empty results."""
     name, industry = row["name"], row["industry"]
+    unit = "$" if row.get("currency", "USD") == "USD" else row["currency"] + " "
     if row["issues"]:
         return dict(
             hypothesis=f"{name} cannot be classified with both models.",
@@ -85,7 +86,7 @@ def note(row, settings=DEFAULT):
             else "equal to"
         )
         hypothesis = (
-            f"At ${row['price']:.2f}, {row['symbol']} needs {implied:.1%} annual cash-flow growth "
+            f"At {unit}{row['price']:.2f}, {row['symbol']} needs {implied:.1%} annual cash-flow growth "
             f"for {settings.period}, {direction} the {base['growth']:.1%} base case. "
         )
     else:
@@ -105,7 +106,7 @@ def note(row, settings=DEFAULT):
     conversion = row["conversion"]
     evidence = (
         f"Trailing cash after capital spending was {conversion:.0%} of net income. "
-        f"The three-year median supports ${model['cash']:.2f} per diluted share before growth."
+        f"The three-year median supports {unit}{model['cash']:.2f} per diluted share before growth."
     )
     if row.get("margin") is not None:
         evidence += f" Net margin was {row['margin']:.1%}."
@@ -120,9 +121,7 @@ def note(row, settings=DEFAULT):
             f" Long-term debt was {row['long_debt_to_cash']:.2f}× trailing cash after capex."
         )
     if row.get("ttm_buybacks") is not None:
-        evidence += (
-            f" Repurchases totaled ${row['ttm_buybacks'] / 1e6:,.0f}m over the last four quarters."
-        )
+        evidence += f" Repurchases totaled {unit}{row['ttm_buybacks'] / 1e6:,.0f}m over the last four quarters."
     start = row["financials"][0]["shares"]
     if start:
         evidence += f" Diluted shares changed {row['shares'] / start - 1:+.1%} since FY {row['financials'][0]['end'][:4]}."
@@ -130,7 +129,7 @@ def note(row, settings=DEFAULT):
     cheap = row["price"] < base["threshold"]
     if agree != cheap:
         conflict = (
-            f"Only the earnings test clears. The price must be below the DCF limit of ${base['threshold']:.2f} "
+            f"Only the earnings test clears. The price must be below the DCF limit of {unit}{base['threshold']:.2f} "
             f"with the selected {settings.margin_of_safety:.2%} margin."
             if agree
             else "Only cash flow clears. The growth-capped earnings multiple limits the entry price."
@@ -140,7 +139,7 @@ def note(row, settings=DEFAULT):
     test = (
         f"Check {catalyst} in the next earnings release. Test whether any competitive advantage can withstand "
         f"{risk}. Rebuild the thesis if annual cash per share falls below the year-one bear case "
-        f"(${model['bear']['years'][0]['cash']:.2f}) or the share count rises materially."
+        f"({unit}{model['bear']['years'][0]['cash']:.2f}) or the share count rises materially."
     )
     plan = {
         "Buy": "Verify the business drivers before considering a staged entry. Recheck after the next filing.",
@@ -155,10 +154,8 @@ def note(row, settings=DEFAULT):
             f"Growth must exceed {row['growth_floor']:.2%} before rechecking the limits."
         )
     else:
-        plan += f" Recheck both tests below the current ${row['entry']:.2f} limit."
-    plan += (
-        f" Over {settings.period}, reassess at ${base['fair']:.2f} or sooner if the thesis breaks."
-    )
+        plan += f" Recheck both tests below the current {unit}{row['entry']:.2f} limit."
+    plan += f" Over {settings.period}, reassess at {unit}{base['fair']:.2f} or sooner if the thesis breaks."
     return dict(hypothesis=hypothesis, evidence=evidence, test=test, plan=plan, agreement=conflict)
 
 

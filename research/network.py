@@ -5,8 +5,11 @@ import gzip
 import io
 import os
 import re
+import sqlite3
 import threading
 import time
+import zlib
+from contextlib import closing
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -60,6 +63,7 @@ class HTTP:
         self.lock = threading.Lock()
         self.next_at = {}
         self.failures = {}
+        self.budget = int(os.getenv("REQUEST_LIMIT", "2200"))
 
     def pace(self, host):
         while True:
@@ -69,6 +73,9 @@ class HTTP:
                 now = time.monotonic()
                 delay = self.next_at.get(host, 0) - now
                 if delay <= 0:
+                    if self.budget <= 0:
+                        raise ConnectionError("Request budget reached")
+                    self.budget -= 1
                     self.next_at[host] = now + self.spacing.get(host, 1)
                     return
             time.sleep(min(delay, 2))
@@ -121,3 +128,41 @@ class HTTP:
                 if attempt == 2:
                     raise
             time.sleep(2 ** (attempt + 1))
+
+
+class CachedHTTP(HTTP):
+    """Cache only completed raw responses for scheduled private screens."""
+
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+        self.times = {}
+        with closing(sqlite3.connect(path)) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS inputs(url TEXT PRIMARY KEY, ts INTEGER, data BLOB)"
+            )
+
+    def get(self, url):
+        host = urlparse(url).hostname
+        # Always check the common session and the close. Estimates and filings
+        # have longer refresh intervals. A manual screen bypasses this cache.
+        ttl = {"data.sec.gov": 21600, "finviz.com": 10800, "raw.githubusercontent.com": 21600}.get(
+            host
+        )
+        if not ttl:
+            return super().get(url)
+        now = int(time.time())
+        with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
+            old = db.execute(
+                "SELECT ts,data FROM inputs WHERE url=? AND ts BETWEEN ? AND ?",
+                (url, now - ttl, now),
+            ).fetchone()
+            if old:
+                self.times[url] = old[0]
+                return zlib.decompress(old[1])
+            data = super().get(url)
+            self.times[url] = now
+            db.execute(
+                "INSERT OR REPLACE INTO inputs VALUES(?,?,?)", (url, now, zlib.compress(data, 2))
+            )
+            return data

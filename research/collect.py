@@ -13,6 +13,14 @@ log = logging.getLogger(__name__)
 
 
 def collect(now, progress, client=None, on_row=None, settings=DEFAULT):
+    import os
+
+    if client is None and os.getenv("MARKET_URL"):
+        from .feeds import licensed_screen
+
+        return licensed_screen(now, progress, on_row)
+    if client is None and os.getenv("APP_ENV", "development") != "development":
+        raise ValueError("Configure an authorized market provider for this environment.")
     client = client or HTTP()
     companies = members(client.get(UNIVERSE))
     groups = {}
@@ -21,7 +29,8 @@ def collect(now, progress, client=None, on_row=None, settings=DEFAULT):
     if not 490 <= len(groups) <= 510 or len(companies) > 540:
         raise ValueError("Unexpected index size. The previous report is unchanged.")
     today = now.astimezone(NY).date().isoformat()
-    session = history(client.get(chart_url("SPY")), "SPY", now)["close_date"]
+    reference = history(client.get(chart_url("SPY")), "SPY", now)
+    session = reference["close_date"]
     if days(session, today) > 4:
         raise ValueError("The reference session is stale.")
 
@@ -30,7 +39,7 @@ def collect(now, progress, client=None, on_row=None, settings=DEFAULT):
             return fn(client.get(url), *args), None
         except Exception as exc:
             # One vendor or one atypical issuer must not drop a constituent.
-            log.warning("%s: %s (%s)", url, exc, type(exc).__name__)
+            log.warning("Source failure for %s (%s)", label, type(exc).__name__)
             return {}, f"{label} unavailable ({type(exc).__name__})."
 
     with (
@@ -87,4 +96,22 @@ def collect(now, progress, client=None, on_row=None, settings=DEFAULT):
                 today,
             )
             companies[i] = {**row, **extra}
+    companies[0]["benchmark"] = {
+        "symbol": "SPY",
+        "price": reference["price"],
+        "history": reference["history"],
+    }
+    for row in companies:
+        if getattr(client, "times", None):
+            row["source_times"] = {
+                k: client.times.get(url)
+                for k, url in (
+                    ("Estimates", snapshot_url(row["symbol"])),
+                    ("SEC", facts_url(row["cik"])),
+                    ("Membership", UNIVERSE),
+                )
+            }
+        row["universes"] = ["sp500"]
+        row["currency"] = "USD"
+        row["security_id"] = row["cik"] + ":" + row["symbol"]
     return companies, session
