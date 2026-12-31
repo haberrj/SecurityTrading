@@ -41,6 +41,8 @@ jobs:
           ruff check research tests --isolated --select F,E9,I
           python -m unittest discover -v
           python -m tests.load
+      - name: PostgreSQL, Redis, Celery and offline benchmarks
+        run: sh tests/ci_pipeline.sh
       - name: Browser, keyboard and accessibility
         env:
           SCREENSHOTS: .artifacts
@@ -60,4 +62,9 @@ jobs:
           docker compose up --no-build -d --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:8000/api/v1/me
           docker compose exec -T dashboard python -m research.manage check
+          curl -fsS http://127.0.0.1:8000/api/status
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Research: refresh' http://127.0.0.1:8000/api/refresh)" = 410
+          docker compose exec -T dashboard python -c "from research.database import open_archive; assert hasattr(open_archive(), 'pool')"
+          docker compose stop dashboard
+          docker compose exec -T calculation-worker python -c "from research.tasks import runtime; assert runtime().shared"
           docker compose down
