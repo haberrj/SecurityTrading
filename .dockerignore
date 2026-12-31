@@ -13,3 +13,4 @@ tests/
 .secrets/
 node_modules/
 .artifacts/
+.providers/

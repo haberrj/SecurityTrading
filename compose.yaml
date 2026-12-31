@@ -1,29 +1,240 @@
+x-app: &app
+  image: ${RESEARCH_IMAGE:-securitytrading:local}
+  pull_policy: never
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  init: true
+  restart: unless-stopped
+  healthcheck:
+    disable: true
+  networks: [storage]
+
+x-runtime: &runtime
+  APP_ENV: ${APP_ENV:-development}
+  SCHEDULED: ${SCHEDULED:-1}
+  BACKGROUND: ${BACKGROUND:-}
+  RESEARCH_DATABASE_URL_FILE: /runtime/dsn
+  RESEARCH_DB: ${RESEARCH_DB:-data/research.sqlite3}
+
+x-worker: &worker
+  <<: *app
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    redis: {condition: service_healthy}
+  networks: [storage, broker]
+  healthcheck:
+    test: ["CMD", "python", "-m", "research.tasks"]
+    interval: 30s
+    timeout: 10s
+    retries: 3
+    start_period: 20s
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+    - /run/research:rw,noexec,nosuid,nodev,size=64k,uid=1000,mode=0700
+  stop_grace_period: 90s
+  pids_limit: 128
+  mem_limit: ${WORKER_MEMORY:-1g}
+
+x-task: &task
+  <<: *runtime
+  WORKER_READY_FILE: /run/research/ready
+  CELERY_BROKER_URL_FILE: /broker/url
+
+x-account: &account
+  <<: *runtime
+  MARKET_TOKEN: ""
+  MARKET_TOKEN_FILE: ""
+  FALLBACK_TOKEN: ""
+  FALLBACK_TOKEN_FILE: ""
+  CELERY_BROKER_URL: ""
+  CELERY_BROKER_URL_FILE: ""
+
 services:
   dashboard:
-    image: ${RESEARCH_IMAGE:-securitytrading:local}
+    <<: *app
+    pull_policy: missing
     build:
       context: .
       args:
         PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
     ports:
       - "127.0.0.1:${PORT:-8000}:8000"
-    env_file:
+    env_file: &env
       - path: ${RUNTIME_ENV:-.env}
         required: false
-    environment:
-      APP_ENV: ${APP_ENV:-development}
-      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
-      SCHEDULED: ${SCHEDULED:-1}
+    environment: *account
     volumes:
       - reports:/app/data
+      - web-login:/runtime:ro
       - ${SECRETS_DIR:-./.secrets}:/run/secrets:ro
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    init: true
+    networks: [storage, web]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health',timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  provision:
+    <<: *app
+    user: "0:0"
+    restart: "no"
+    command: [python, -m, research.bootstrap]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PROVISION: "1"
+    volumes: &bootstrap
+      - pg-admin:/bootstrap/admin
+      - redis-login:/bootstrap/redis
+      - broker-login:/bootstrap/broker
+      - web-login:/bootstrap/dashboard
+      - ingest-login:/bootstrap/ingestion
+      - analysis-login:/bootstrap/analysis
+      - calc-login:/bootstrap/calculation
+      - ops-login:/bootstrap/operations
+
+  db:
+    image: postgres:17-alpine
     restart: unless-stopped
+    networks: [storage]
+    depends_on:
+      provision: {condition: service_completed_successfully}
+    environment:
+      POSTGRES_DB: research
+      POSTGRES_PASSWORD_FILE: /db-login/password
+    volumes:
+      - market:/var/lib/postgresql/data
+      - pg-admin:/db-login:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "research"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [broker]
+    depends_on:
+      provision: {condition: service_completed_successfully}
+    command: [redis-server, /redis-login/redis.conf]
+    volumes:
+      - redis-data:/data
+      - redis-login:/redis-login:ro
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /redis-login/password) redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: [python, -m, research.bootstrap]
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      RESEARCH_DB: ${RESEARCH_DB:-data/research.sqlite3}
+    volumes:
+      - reports:/app/data
+      - pg-admin:/bootstrap/admin:ro
+      - web-login:/bootstrap/dashboard:ro
+      - ingest-login:/bootstrap/ingestion:ro
+      - analysis-login:/bootstrap/analysis:ro
+      - calc-login:/bootstrap/calculation:ro
+      - ops-login:/bootstrap/operations:ro
+
+  scheduler:
+    <<: *worker
+    command: [celery, -A, research.tasks:app, beat, --loglevel=WARNING, --schedule=/tmp/beat]
+    environment:
+      <<: *task
+      WORKER_ROLE: scheduler
+      MARKET_URL: ${MARKET_URL:-}
+      ENABLE_EVENTS: ${ENABLE_EVENTS:-0}
+    volumes:
+      - broker-login:/broker:ro
+    networks: [broker]
+
+  ingestion-worker:
+    <<: *worker
+    command: [celery, -A, research.tasks:app, worker, -Q, ingestion, -c, "2", --loglevel=INFO, --without-mingle, --without-gossip]
+    environment:
+      <<: *task
+      WORKER_ROLE: ingestion
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
+      UNIVERSES: ${UNIVERSES:-sp500}
+      ANALYSIS_MINUTES: ${ANALYSIS_MINUTES:-60}
+      QUOTE_MINUTES: ${QUOTE_MINUTES:-15}
+      ENABLE_EVENTS: ${ENABLE_EVENTS:-0}
+      MARKET_URL: ${MARKET_URL:-}
+      DISPLAY_RIGHTS: ${DISPLAY_RIGHTS:-0}
+      REALTIME_RIGHTS: ${REALTIME_RIGHTS:-0}
+    env_file:
+      - path: ${INGESTION_ENV:-.env.ingestion}
+        required: false
+    networks: [storage, broker, upstream]
+    volumes:
+      - ingest-login:/runtime:ro
+      - broker-login:/broker:ro
+      - ${PROVIDER_SECRETS_DIR:-./.providers}:/run/providers:ro
+
+  analysis-worker:
+    <<: *worker
+    command: [celery, -A, research.tasks:app, worker, -Q, analysis, -c, "1", --loglevel=INFO, --without-mingle, --without-gossip]
+    environment:
+      <<: *task
+      WORKER_ROLE: analysis
+    volumes:
+      - analysis-login:/runtime:ro
+      - broker-login:/broker:ro
+
+  calculation-worker:
+    <<: *worker
+    command: [celery, -A, research.tasks:app, worker, -Q, calculation, -c, "2", --loglevel=WARNING, --without-mingle, --without-gossip]
+    environment:
+      <<: *task
+      WORKER_ROLE: calculation
+    volumes:
+      - calc-login:/runtime:ro
+      - broker-login:/broker:ro
+
+  operations-worker:
+    <<: *worker
+    command: [celery, -A, research.tasks:app, worker, -Q, operations, -c, "1", --loglevel=WARNING, --without-mingle, --without-gossip]
+    env_file: *env
+    environment:
+      <<: *account
+      CELERY_BROKER_URL_FILE: /broker/url
+      WORKER_READY_FILE: /run/research/ready
+      WORKER_ROLE: operations
+    networks: [storage, broker, web]
+    volumes:
+      - reports:/app/data
+      - ops-login:/runtime:ro
+      - broker-login:/broker:ro
+      - ${SECRETS_DIR:-./.secrets}:/run/secrets:ro
+
+networks:
+  storage: {internal: true}
+  broker: {internal: true}
+  upstream: {}
+  web: {}
 
 volumes:
   reports:
+  market:
+  redis-data:
+  pg-admin:
+  redis-login:
+  broker-login:
+  web-login:
+  ingest-login:
+  analysis-login:
+  calc-login:
+  ops-login:

@@ -12,7 +12,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet
 
 from .accounts import save
-from .archive import Archive
+from .database import open_archive
 from .vault import Vault, environment, secret
 
 
@@ -102,6 +102,8 @@ def main():
         "command",
         choices=[
             "migrate",
+            "migrate-market",
+            "retry-job",
             "check",
             "rotate",
             "admin",
@@ -113,6 +115,24 @@ def main():
         ],
     )
     parser.add_argument("--path")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--grant-runtime",
+        action="store_true",
+        help="Grant permissions to existing st_* roles",
+    )
+    parser.add_argument(
+        "--job",
+        choices=[
+            "ingestion",
+            "analysis",
+            "delivery",
+            "events",
+            "quotes",
+            "alerts",
+            "monitor",
+        ],
+    )
     parser.add_argument("--cutoff")
     args = parser.parse_args()
     if args.command == "evaluate":
@@ -125,16 +145,69 @@ def main():
     if args.command == "release":
         from .release import check
 
-        check()
+        if environment() == "production":
+            check()
+        elif environment() == "staging":
+            if not (
+                os.getenv("MARKET_URL", "").startswith("https://")
+                and secret("MARKET_TOKEN")
+                and os.getenv("DISPLAY_RIGHTS") == "1"
+            ):
+                raise RuntimeError("Staging requires an authorized gateway")
+        else:
+            check()
         return
     if args.command == "migrate":
         os.environ["MIGRATE"] = "1"
-    db = Archive(os.getenv("RESEARCH_DB", "data/research.sqlite3"))
+        # Account migrations require only the Vault owner connection.
+        Vault(Path(os.getenv("RESEARCH_DB", "data/research.sqlite3")))
+        return
+    if args.command == "migrate-market":
+        from .database import migrate, pool
+        from .migration import import_sqlite
+
+        with pool(secret("RESEARCH_DATABASE_URL")).connection() as conn:
+            migrate(conn)
+            if args.grant_runtime:
+                from .bootstrap import grants
+
+                grants(conn, None)
+            if args.path:
+                print(json.dumps(import_sqlite(conn, args.path, args.dry_run)))
+            if args.dry_run:
+                conn.rollback()
+        return
+    db = open_archive()
+    if args.command == "retry-job":
+        if not args.job:
+            parser.error("--job is required")
+        with db.pool.connection() as conn:
+            row = conn.execute(
+                """UPDATE jobs SET stage='queued',due=0,attempts=0,error=NULL
+            WHERE name=%s AND stage IN ('delayed','quarantined') AND lease=0 RETURNING name""",
+                (args.job,),
+            ).fetchone()
+            if not row:
+                raise ValueError("No failed job to retry")
+            from .vault import uid
+
+            conn.execute(
+                "INSERT INTO job_history(token,name,started,finished,outcome) VALUES(%s,%s,%s,%s,'operator retry')",
+                (uid(), args.job, int(time.time()), int(time.time())),
+            )
+        return
     vault = Vault(db)
     if args.command in ("backup", "restore"):
         if not args.path:
             parser.error("--path is required")
-        (backup if args.command == "backup" else restore)(db, vault, args.path)
+        if hasattr(db, "pool"):
+            from . import recovery
+
+            (recovery.backup if args.command == "backup" else recovery.restore)(
+                db, vault, args.path
+            )
+        else:
+            (backup if args.command == "backup" else restore)(db, vault, args.path)
         return
     with vault.tx() as t:
         if args.command == "rotate":

@@ -142,3 +142,4 @@ dmypy.json
 node_modules/
 .artifacts/
 .ruff_cache/
+.providers/

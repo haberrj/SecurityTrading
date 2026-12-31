@@ -207,8 +207,7 @@ def me(request: Request):
             user=public(user),
             flags=features(t, user),
             risk_version=RISK,
-            may_refresh=bool(user and user["admin"])
-            or (environment() == "development" and os.getenv("ADMIN_REFRESH") != "1"),
+            may_refresh=False,
             environment=environment(),
             notice=WARNING,
             disclosures=os.getenv(
@@ -412,6 +411,7 @@ def export(request: Request):
             **{
                 kind: [x for _, _, x in t.items(kind, u["id"])]
                 for kind in (
+                    "dcf",
                     "watch",
                     "portfolio",
                     "journal",

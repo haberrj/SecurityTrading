@@ -120,7 +120,16 @@ def research(body: Prompt, request: Request):
         if os.getenv("AI_PREMIUM") == "1" and user["tier"] != "premium":
             raise HTTPException(403, "Premium feature.")
     service = request.app.state.service
-    report = service.archive.view(body.report, body.settings)
+    if service.shared and body.settings:
+        from .scenarios import cached
+
+        report = cached(service.archive, body.report, body.settings)
+        if not report:
+            report = service.archive.read(body.report)
+            if report and report["assumptions"] != body.settings.model_dump():
+                raise HTTPException(409, "Calculate this scenario first.")
+    else:
+        report = service.archive.view(body.report, body.settings)
     row = (
         next((x for x in report["rows"] if x["symbol"] == body.symbol), None)
         if report

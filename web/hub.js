@@ -240,7 +240,7 @@ export async function connect(ctx) {
     }
   });
   state.session = await api('me');
-  $('#run').hidden = $('#save-dcf').hidden = $('#fetch-data').hidden = !state.session.may_refresh;
+  $('#save-dcf').hidden = !state.session.user && state.session.environment !== 'development';
   state.user = state.session.user;
   const u = state.user;
   if (u) {

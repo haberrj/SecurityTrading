@@ -4,30 +4,25 @@
 
 ## Start the website
 
-From the repository root, run the following on the research branch.
+For a **new private development install**, use Docker Compose v2.24.4 or newer. For an existing installation, [back up the reports volume first](docs/workers.md#upgrade-an-existing-installation). Keep the original Compose project name.
 
 ```sh
 git switch refactor/weekly-equity-research
-docker compose up -d --build
+sh deploy/generate-env.sh
+# Set SEC_USER_AGENT to your project name and monitored email in .env
+docker compose build dashboard
+docker compose up -d
+docker compose logs -f ingestion-worker analysis-worker
 ```
 
-Open [localhost:8000](http://localhost:8000). The first screen starts in the background. Results arrive progressively. The first complete run takes at least ten minutes at the default request spacing and can take considerably longer. If a data provider is temporarily unavailable the dashboard explains what happened. Check logs with `docker compose logs -f dashboard`.
+Open [localhost:8002](http://localhost:8002) with the generated settings. The generator leaves existing files alone. Set `PORT=8002` in an existing `.env` if needed. The bare Compose fallback is 8000. Only the dashboard publishes a loopback port. Keep development private.
 
-The same application can run directly with Python 3.12.
+The first run starts independently of the website. Expect at least ten minutes for a cold S&P 500 download at the default pacing, longer with retries. Up to 500 provisional rows appear before ranking. After publication every visitor sees the same stored results, even during a provider outage. Refreshing the browser and recalculating a DCF never start market downloads.
 
-```sh
-python3.12 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m uvicorn research.app:create_app --factory --host 127.0.0.1 --port 8000
-```
-
-- Run one application process. Background workers refresh analysis approximately hourly during US trading sessions and start a weekly cycle on Monday at **09:00 Europe/Berlin**. The private development feed uses completed closes. The ticker labels those quotes as archived. Intraday updates require a configured data feed.
-- The default universe is the S&P 500. For private development, set `UNIVERSES=sp500,nasdaq` in `.env` to include Nasdaq-listed common shares or `UNIVERSES=nasdaq` for Nasdaq alone. Recreate the dashboard after changes. Allow over an hour for a cold combined run with the paced development adapters. Check [provider coverage and usage limits](docs/providers.md) before enabling it.
-- **Run screen** triggers a fresh snapshot. Concurrent requests are rejected. The last completed screen stays visible during refresh. Choose an earlier run by date and time. Comparisons use the last published run before the current Monday cycle, even after manual reruns.
-- The Compose volume `reports` persists the archive across rebuilds. The local default is `data/research.sqlite3`. Keep this database, downloaded data and any contact details out of Git.
-- Compose publishes on loopback. For a private VPS use an SSH tunnel such as `ssh -L 8000:127.0.0.1:8000 user@your-host`. Keep development private. Published research is visible without login. Personal tools require a verified account and shared refresh controls require admin access outside development.
-- Set `SEC_USER_AGENT` in a private `.env` for Compose or export it to your shell for Python. Identify your deployment to EDGAR with a project name and monitored contact email. The fallback identifies the project by its repository URL. Set `SCHEDULED=0` to disable automatic startup and Monday refresh. Set `RESEARCH_DB` in the Python process to move the archive.
+- The scheduler, ingestion, analysis, calculations and operations run separately. See the [worker guide](docs/workers.md) for schedules, diagnostics, upgrades and recovery. Starting Uvicorn alone serves saved data only.
+- Private development defaults to `UNIVERSES=sp500`. Add Nasdaq-listed common shares with `UNIVERSES=sp500,nasdaq` in `.env`, then run `docker compose up -d`. Check [provider permissions and limits](docs/providers.md). Allow over an hour for a cold combined run.
+- Completed closes drive the models. The licensed quote feed can update marks between reports. Weekly comparisons use the last published report before Monday at 09:00 Europe/Berlin.
+- Shared research lives in the `market` PostgreSQL volume. The `reports` volume retains the original SQLite file and local encrypted accounts and keys. Preserve both along with the credential volumes.
 
 ## Accounts and operations
 
@@ -49,7 +44,7 @@ Open a company for its hypothesis, what could disprove it, conditional entry and
 Set a forecast of 1–30 whole years, an annual required return from 2.51% to 100% and a margin of safety from 0% to 99.99%. Rates accept two decimal places. Standard settings are 5 years, 10.5% and 25%. The return must exceed the bull case's perpetual growth. The original earnings model stays fixed.
 
 - **Recalculate** uses the selected snapshot, including its original cash flows, quality checks and historical membership. Prior comparisons use the same assumptions. **Show original** restores the archived version.
-- **Fetch fresh data** creates a dated report using the entered settings. **Save for scheduled runs** explicitly changes future scheduled defaults. Existing reports retain their original settings.
+- **Save my defaults** remembers your assumptions for future calculations. The shared baseline and other users’ settings stay unchanged.
 - **Below DCF limit** filters for common-session closes below the chosen entry threshold, independently of earnings and quality checks. Review signals remain visible. CSV records the inputs. Change growth, required return and perpetual growth in a company's sensitivity table to explore uncertainty without affecting rankings.
 
 ### Original earnings test
@@ -112,7 +107,7 @@ Quote pages and chart endpoints can change or be rate limited. Use data within e
 
 EDGAR windows match fiscal periods and exclude future filings. Trailing figures use annual plus current YTD less prior comparable YTD. Diluted EPS on this basis is approximate. Differences exceeding the larger of $0.10 or 5% of vendor EPS trigger Review. Price disagreements above 5%, P/E disagreements above 8%, accounts over 155 days old and material share-count changes also trigger Review. Suppress the cash valuation when market cap divided by price and diluted shares disagree by over 25%, units look incompatible with income and EPS, or diluted shares move over 20% from the last fiscal year. Unsupported tags and corporate actions may require manual checks.
 
-Individual data failures stay visible. A stale benchmark or a broad feed failure prevents publication. A private snapshot requires at least 80% common-session prices, 65% quote pages and 60% parsed filings. Automatic failures retry with backoff up to an hour. One SQLite transaction publishes each completed report.
+Individual data failures stay visible. A stale benchmark or a broad feed failure prevents publication. A private snapshot requires at least 80% common-session prices, 65% quote pages and 60% parsed filings. Automatic failures retry with backoff up to an hour. One PostgreSQL transaction publishes each complete report and its valuation rows.
 
 ## Development
 
@@ -120,6 +115,7 @@ Individual data failures stay visible. A stale benchmark or a broad feed failure
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -v
 python -m tests.load
+sh tests/ci_pipeline.sh  # Docker, disposable PostgreSQL and Redis
 python -m playwright install chromium
 npm install --no-save --ignore-scripts axe-core@4.14.1
 python -m tests.browser
@@ -133,10 +129,13 @@ Use isolated test storage. The offline suite exercises valuations, malformed and
 | `GET /api/status` | Progress, archive IDs, next schedule and errors |
 | `GET /api/reports/{id}` | Screener and rankings. ID 0 is a transient preview |
 | `GET /api/reports/{id}/{symbol}` | Full model, thesis and sources |
-| `POST /api/refresh` | Start a run with the `X-Research: refresh` header and an optional settings body |
-| `PUT /api/settings/dcf` | Save defaults with `X-Research: settings` |
+| `GET /api/v1/screener/{id}` | Filter by sector, action and symbol prefix with limit and offset |
+| `POST /api/v1/scenarios/{id}` | Submit a full-report DCF against the selected published report |
+| `GET` or `DELETE /api/v1/scenarios/{job}` | Check or cancel your private request |
+| `POST /api/refresh` | Retired. Authorized callers receive HTTP 410. No retrieval is scheduled. |
+| `PUT /api/settings/dcf` | Save personal defaults with `X-Research: settings` |
 
-Both completed report endpoints accept a scenario such as `?years=8&required_return=0.0975&margin_of_safety=0.1865`. Send the same fields as a JSON object for writes. Omitting all parameters reads the original. The product rename keeps existing routes, archive IDs, saved tickers and Git branch compatible.
+Submit a full-market scenario first and wait for `ready`. Single-security calculations are synchronous. Both completed report endpoints accept a scenario such as `?years=8&required_return=0.0975&margin_of_safety=0.1865`. Send the same fields as a JSON object for writes. Omitting all parameters reads the original. The product rename keeps existing routes, archive IDs, saved tickers and Git branch compatible.
 
 The previous CSV scripts are preserved. See [the historical instructions](LEGACY.md), `Dockerfile.legacy` and `requirements-legacy.txt`. Those dependencies and data endpoints are historical and are not needed by the website.
 

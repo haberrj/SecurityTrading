@@ -2,7 +2,7 @@
 
 ## Two ingestion paths
 
-Private development uses the original S&P feed and completed daily prices. Scheduled runs cache estimates for three hours and SEC facts and membership for six. The company note shows retrieval dates when cached. A manual screen bypasses that cache. Set `REQUEST_LIMIT` for the per-refresh upstream budget. The main scheduler wakes every 30 seconds, persists a job lease before fetching, refreshes the lease during ingestion, and retries failed jobs with exponential backoff from one minute to an hour. A restart waits out any unexpired lease. The default analysis interval is 60 minutes during US sessions plus a post-close window, with a Monday 09:00 Berlin research cycle. Set `ANALYSIS_MINUTES` to change this, minimum 15. The exchange calendar handles holidays and shortened sessions. Automatic and manual published screens use the same archive, and scenario previews remain transient.
+Only the ingestion worker contacts market providers. Private development uses completed closes. PostgreSQL stores parsed estimates, prices, SEC facts and membership for reuse across restarts. The default freshness window is one day with a 15-minute reference check. A new reference session invalidates current price checkpoints. See [worker settings](workers.md) for per-domain expiry, fallback configuration, pacing, budgets and recovery. The scheduler checks for work every 30 seconds. Calendar eligibility and stored deadlines control actual downloads.
 
 ### Private US screens
 
@@ -14,7 +14,7 @@ The private adapter uses an issuer and class where unambiguous for Nasdaq-only l
 
 ### Licensed gateway
 
-For an authorized feed, supply a normalized HTTPS gateway using `MARKET_URL`, `MARKET_TOKEN_FILE` and `DISPLAY_RIGHTS=1`. A subscription alone does not confirm display or redistribution rights. A commercial provider and exchange coverage have not been selected. Map the selected vendor's response to the following contract. Do not send customer watchlists to the gateway. Configure `UNIVERSES` as a comma-separated selection of `sp500,nasdaq,canada,europe,etf`. Use an exchange-level listing feed for Nasdaq common shares.
+For an authorized feed, supply a normalized HTTPS gateway using `MARKET_URL` and `DISPLAY_RIGHTS=1` in the Compose environment and `MARKET_TOKEN_FILE` in the ingestion environment. A subscription alone does not confirm display or redistribution rights. A commercial provider and exchange coverage have not been selected. Map the selected vendor's response to the following contract. Do not send customer watchlists to the gateway. Configure `UNIVERSES` as a comma-separated selection of `sp500,nasdaq,canada,europe,etf`. Use an exchange-level listing feed for Nasdaq common shares.
 
 | GET resource | Required contract |
 |---|---|

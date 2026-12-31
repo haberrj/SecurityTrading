@@ -23,7 +23,7 @@ REQUIRED = (
 )
 
 
-def check():
+def check(*, web=False):
     missing = [k for k in REQUIRED if not os.getenv(k)]
     missing.extend(
         k
@@ -31,7 +31,8 @@ def check():
             "ACCOUNT_DATABASE_URL",
             "ACCOUNT_KEYS",
             "ACCOUNT_INDEX_KEY",
-            "MARKET_TOKEN",
+            "RESEARCH_DATABASE_URL",
+            *(("MARKET_TOKEN",) if not web else ()),
             "SMTP_PASSWORD",
         )
         if not secret(k)
@@ -50,6 +51,4 @@ def check():
     if os.getenv("MIGRATE") == "1":
         missing.append("runtime role must not migrate")
     if missing:
-        raise RuntimeError(
-            "Missing release prerequisites " + ", ".join(sorted(set(missing)))
-        )
+        raise RuntimeError("Missing release prerequisites " + ", ".join(sorted(set(missing))))

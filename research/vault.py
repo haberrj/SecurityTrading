@@ -25,12 +25,17 @@ def private(path, name):
         raise RuntimeError(f"Mount {name}_FILE")
     file = Path(str(path) + "." + name.lower())
     if not file.exists():
-        try:
-            fd = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(Fernet.generate_key())
-        except FileExistsError:
-            pass
+        # Dashboard and operations can start simultaneously on a new local volume.
+        from tempfile import NamedTemporaryFile
+
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=file.parent) as tmp:
+            tmp.write(Fernet.generate_key())
+            tmp.flush()
+            try:
+                os.link(tmp.name, file)
+            except FileExistsError:
+                pass
     return file.read_text().strip()
 
 
@@ -40,7 +45,7 @@ def uid():
 
 class Vault:
     def __init__(self, archive):
-        self.path = Path(str(archive.path) + ".accounts")
+        self.path = Path(str(archive if isinstance(archive, Path) else archive.path) + ".accounts")
         self.url = secret("ACCOUNT_DATABASE_URL")
         if environment() != "development":
             from psycopg.conninfo import conninfo_to_dict
@@ -153,7 +158,8 @@ class Transaction:
             if kind is None:
                 raise ValueError("A record ID requires a record type")
             return self.sql(
-                "DELETE FROM private_v1 WHERE owner=? AND kind=? AND id=?", (owner, kind, key)
+                "DELETE FROM private_v1 WHERE owner=? AND kind=? AND id=?",
+                (owner, kind, key),
             ).rowcount
         if kind is not None:
             return self.sql(

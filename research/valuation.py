@@ -279,7 +279,19 @@ def revalue(stored, settings):
     """Use only the original snapshot's normalized inputs and data-quality checks."""
     row = {k: v for k, v in stored.items() if k not in ("previous", "score", "note")}
     x = row["dcf"]
-    if x:
+    if (
+        x
+        and x["base"]["rate"] == settings.required_return
+        and len(x["base"]["years"]) == settings.years
+    ):
+        row["dcf"] = {
+            **x,
+            **{
+                case: dict(x[case], threshold=x[case]["fair"] * (1 - settings.margin_of_safety))
+                for case in ("bear", "base", "bull")
+            },
+        }
+    elif x:
         row["dcf"] = project(
             x["cash"], x["base"]["growth"], x["normalized"], x["trend"], row.get("price"), settings
         )

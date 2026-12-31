@@ -70,14 +70,6 @@
             <button id="configure" class="btn" aria-haspopup="dialog" aria-label="DCF settings" disabled>
               <i data-icon="filter"></i>DCF <span>settings</span>
             </button>
-            <button
-              id="run"
-              class="btn primary"
-              title="Fetch a fresh screen with the displayed settings"
-              disabled
-            >
-              <i data-icon="refresh"></i>Run screen
-            </button>
           </div>
           <div class="assumptions-line">
             <span id="assumptions"></span>
@@ -255,8 +247,8 @@
             original earnings test stays fixed.
           </p>
           <div class="weekly-settings">
-            <div><strong>Scheduled screens</strong><span id="saved-dcf"></span></div>
-            <button type="button" id="save-dcf" value="save">Save for scheduled runs</button>
+            <div><strong>My defaults</strong><span id="saved-dcf"></span></div>
+            <button type="button" id="save-dcf" value="save">Save my defaults</button>
           </div>
           <p id="settings-feedback" role="status" hidden></p>
         </div>
@@ -265,9 +257,6 @@
           <div>
             <button type="submit" class="btn primary" id="recalculate" value="recalculate">
               Recalculate
-            </button>
-            <button type="submit" class="btn" id="fetch-data" value="refresh">
-              <i data-icon="refresh"></i>Fetch fresh data
             </button>
           </div>
         </div>

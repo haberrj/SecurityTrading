@@ -148,10 +148,13 @@ function admin(x) {
     panel(
       'Background jobs',
       table(
-        ['Job', 'Stage', 'Last success', 'Next', 'Error'],
+        ['Job', 'Stage', 'Progress', 'Attempts', 'Heartbeat', 'Last success', 'Next', 'Error'],
         Object.values(x.jobs).map((j) => [
           j.name,
           j.stage,
+          j.total ? j.completed + ' / ' + j.total : '—',
+          j.attempts,
+          j.heartbeat ? when(j.heartbeat) : '—',
           j.success ? when(j.success) : '—',
           when(j.due),
           j.error,
@@ -159,16 +162,31 @@ function admin(x) {
       ),
     ) +
     panel(
-      'Event sources',
+      'Recent runs',
       table(
-        ['Source', 'Last success', 'New', 'Calls', 'Est. USD', 'Error'],
+        ['Run', 'Job', 'Outcome', 'Duration (s)', 'Progress'],
+        x.recent_runs.map((r) => [
+          r.run_id,
+          r.name,
+          r.outcome || 'In progress',
+          r.duration,
+          r.detail?.unit ? r.detail.completed + ' ' + r.detail.unit : '—',
+        ]),
+      ),
+    ) +
+    panel(
+      'Data providers',
+      table(
+        ['Source', 'Last success', 'Calls', 'Daily limit', 'Remaining', 'Paused until', 'Est. USD', 'Error'],
         x.providers.map((p) => [
           p.name,
           p.refreshed ? when(p.refreshed) : '—',
-          p.count,
           p.calls,
+          p.daily_limit || '—',
+          p.remaining ?? '—',
+          p.blocked > Date.now() / 1000 ? when(p.blocked) : '—',
           num(p.cost),
-          p.failure,
+          p.failure || p.fallback_reason,
         ]),
       ),
     ) +

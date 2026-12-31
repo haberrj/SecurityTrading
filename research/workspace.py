@@ -145,13 +145,23 @@ def workspace(request: Request):
         owner = current(t, request)["id"]
         return {
             kind: items(t, kind, owner)
-            for kind in ("watch", "journal", "filters", "ticket", "alert", "notice", "vote")
+            for kind in (
+                "watch",
+                "journal",
+                "filters",
+                "ticket",
+                "alert",
+                "notice",
+                "vote",
+            )
         }
 
 
 @router.delete("/workspace/{kind}/{key}")
 def remove(
-    kind: Literal["watch", "filters", "ticket", "alert", "notice"], key: str, request: Request
+    kind: Literal["watch", "filters", "ticket", "alert", "notice"],
+    key: str,
+    request: Request,
 ):
     with vault(request).tx() as t:
         u = current(t, request)
@@ -164,9 +174,20 @@ def remove(
 def trade(body: Trade, request: Request):
     service = request.app.state.service
     report = service.jobs.latest()
-    r = next((x for x in report["rows"] if x["symbol"] == body.symbol), None) if report else None
-    if not body.quantity or not r or not r.get("price") or r["close_date"] != report["session"]:
-        raise HTTPException(422, "A nonzero quantity and a current archived close are required.")
+    r = (
+        next((x for x in report["rows"] if x["symbol"] == body.symbol), None)
+        if report
+        else None
+    )
+    if (
+        not body.quantity
+        or not r
+        or not r.get("price")
+        or r["close_date"] != report["session"]
+    ):
+        raise HTTPException(
+            422, "A nonzero quantity and a current archived close are required."
+        )
     tx = dict(
         body.model_dump(),
         security=security(r),
@@ -229,7 +250,11 @@ def public_events(events):
 def timeline(symbol: str, request: Request, report_id: int):
     service = request.app.state.service
     report = service.archive.read(report_id)
-    row = next((r for r in report["rows"] if r["symbol"] == symbol), None) if report else None
+    row = (
+        next((r for r in report["rows"] if r["symbol"] == symbol), None)
+        if report
+        else None
+    )
     if not row:
         raise HTTPException(404, "Unknown security.")
     events = service.jobs.store.history(symbol=symbol)
@@ -238,7 +263,11 @@ def timeline(symbol: str, request: Request, report_id: int):
         adjusted=adjusted(row, events),
         basis=row.get("price_basis", "provider"),
         valuations=[
-            dict(x["rows"][security(row)], asof=x["published"], assumptions=x["assumptions"])
+            dict(
+                x["rows"][security(row)],
+                asof=x["published"],
+                assumptions=x["assumptions"],
+            )
             for x in history(service.archive, report_id)
             if x["id"] <= report_id and security(row) in x["rows"]
         ],
@@ -248,8 +277,16 @@ def timeline(symbol: str, request: Request, report_id: int):
 @router.get("/market")
 def market(request: Request):
     jobs = request.app.state.service.jobs
-    report = jobs.latest()
     quotes = jobs.store.quotes()
+    if not quotes:
+        index = jobs.archive.index()
+        return dict(
+            quotes={},
+            marks={},
+            events=public_events(jobs.store.history()[:2000]),
+            valuation=index[0]["id"] if index else None,
+        )
+    report = jobs.latest()
     return dict(
         quotes=quotes,
         marks=marks(report, quotes),

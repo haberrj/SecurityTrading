@@ -110,6 +110,9 @@ class HTTP:
                 self.failures[host] = 6
             self.next_at[host] = max(self.next_at[host], time.monotonic() + delay)
 
+    def rate_limited(self, host, error):
+        """May be extended to share backoff across processes."""
+
     def get(self, url):
         host = urlparse(url).hostname
         agent = (
@@ -141,6 +144,7 @@ class HTTP:
                 if exc.code not in (429, 500, 502, 503, 504):
                     raise
                 if exc.code == 429:
+                    self.rate_limited(host, exc)
                     wait = exc.headers.get("Retry-After", "")
                     retry = int(wait) if wait.isdigit() else 15 * (attempt + 1)
                     self.failed(host, retry)

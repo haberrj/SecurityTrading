@@ -100,24 +100,13 @@ class SettingsTests(TestCase):
             c.put("/api/settings/dcf", json=opts, headers={"X-Research": "settings"}).status_code,
             200,
         )
-        saved = []
-
-        def fetch(now, progress, on_row, settings):
-            saved.append(settings)
-            return [company()], SESSION
-
-        service = Service(Archive(self.db.path), fetch=fetch)
-        self.assertTrue(service.start(MONDAY, automatic=True))
-        service.worker.join(timeout=3)
-        self.assertEqual(saved, [self.opts])
-        self.assertEqual(self.db.read(1)["assumptions"], opts)
-        self.service.fetch = fetch
+        self.assertEqual(c.get("/api/status").json()["personal"], opts)
+        self.assertEqual(self.db.defaults(), DEFAULT)
+        with TestClient(create_app(Service(Archive(self.db.path), scheduled=False))) as other:
+            self.assertNotIn("personal", other.get("/api/status").json())
+            other.cookies.update(c.cookies)
+            self.assertEqual(other.get("/api/status").json()["personal"], opts)
         self.assertEqual(
-            c.post(
-                "/api/refresh", headers={"X-Research": "refresh"}, json=DEFAULT.model_dump()
-            ).status_code,
-            202,
+            c.post("/api/refresh", headers={"X-Research": "refresh"}, json=opts).status_code, 410
         )
-        self.service.worker.join(timeout=3)
-        self.assertEqual(self.db.read(2)["assumptions"], DEFAULT.model_dump())
-        self.assertEqual(self.db.defaults(), self.opts)
+        self.assertEqual(self.db.index(), [])

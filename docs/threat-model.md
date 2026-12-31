@@ -29,6 +29,16 @@ CI builds the same non-root image promoted to deployment.
 | Credential/config supply chain (V6/9/14; API8/9) | Compromised application or backups | Mounted keys, rotation support, PostgreSQL verified TLS, release prerequisites, read-only non-root container, dropped capabilities, pinned CI actions, audit/secret/image/SBOM jobs | Verify DB role, mounted key permissions, encrypted backup/restore, image digest and CI checks in target environment |
 | Unrestricted file handling | Malware, traversal, exposure | No file-upload endpoints; avatar allowlist; static directory only; exports generated in browser | Reassess upon adding uploads or file import, including size, type, path and malware checks |
 
+## Shared market data and private calculations
+
+The API has no broker connection or provider token. Its market role reads research and may insert only the request columns of a pending calculation. Only the calculation worker fills results. The web service retains outbound access for approved account, payment and optional AI services. Enforce an egress allowlist at deployment and keep provider credentials outside the web secrets mount.
+
+PostgreSQL jobs use leases and a per-attempt token. Publication checks the lease and latest complete batch transactionally. Beat sends fixed JSON wakeups. Redis credentials grant significant scheduling capabilities. Keep Redis on an isolated network with dedicated ACLs and verified TLS outside development. Reject arbitrary producers. A compromised worker or broker still requires incident response and key rotation.
+
+Shared numeric cache keys include model version, full report identity and normalized assumptions. Account and development guest handles are random, owner-bound and stored separately. Numeric outputs can be reproduced by anyone authorized for that report. A cache hit can reveal that a parameter combination was computed recently. Do not put user IDs, portfolios, annotations, private filters or personal entitlements in these results. Partition by entitlement before introducing differentiated data licenses.
+
+Use `tests.test_pipeline` to verify role denials, shared calculations, private cancellation, lease expiry, atomic reads, outage handling and encrypted recovery. The staging review must verify actual egress, broker permissions, access logs, restore roles and network isolation.
+
 ## Deployment validation
 
 - Set exact HTTPS `PUBLIC_ORIGIN` for staging/production (no trailing slash).

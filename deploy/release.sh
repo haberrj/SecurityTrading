@@ -8,10 +8,12 @@ set -eu
 case "$APP_ENV" in production|staging) ;; *) exit 2 ;; esac
 case "$RESEARCH_IMAGE" in *@sha256:*) ;; *) echo 'Pin the application image by digest' >&2; exit 2 ;; esac
 export COMPOSE_PROJECT_NAME="securities-$APP_ENV"
+export COMPOSE_FILE=compose.yaml:deploy/managed.yaml
+export COMPOSE_ENV_FILES="$RUNTIME_ENV"
 docker compose config --quiet
 docker compose pull
 if [ "$APP_ENV" = production ]; then
-  docker compose run --rm --no-deps dashboard python -m research.manage release
+  docker compose run --rm --no-deps preflight
 fi
 docker compose run --rm --no-deps dashboard python -m research.manage check
 previous=$(docker compose images -q dashboard | head -1)

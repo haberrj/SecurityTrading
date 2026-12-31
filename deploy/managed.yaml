@@ -1,0 +1,62 @@
+# Compose override for externally provisioned PostgreSQL and Redis over TLS.
+# Run from the repository root with -f compose.yaml -f deploy/managed.yaml.
+x-deployed: &deployed
+  pull_policy: missing
+  depends_on: !override
+    preflight: {condition: service_completed_successfully}
+  networks: !override [managed]
+services:
+  provision: {profiles: [local-only]}
+  migrate: {profiles: [local-only]}
+  db: {profiles: [local-only]}
+  redis: {profiles: [local-only]}
+  preflight:
+    image: ${RESEARCH_IMAGE:?}
+    user: researcher
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck: {disable: true}
+    restart: "no"
+    command: [python, -m, research.manage, release]
+    env_file: ["${RUNTIME_ENV:?}"]
+    environment:
+      APP_ENV: ${APP_ENV:?}
+      RESEARCH_DATABASE_URL_FILE: /runtime/dsn
+      MARKET_TOKEN_FILE: /run/providers/market_token
+    volumes:
+      - ${ROLE_DIR:?}/dashboard:/runtime:ro
+      - ${SECRETS_DIR:?}:/run/secrets:ro
+      - ${PROVIDER_SECRETS_DIR:?}:/run/providers:ro
+  dashboard:
+    <<: *deployed
+    volumes:
+      - ${ROLE_DIR:?}/dashboard:/runtime:ro
+  scheduler:
+    <<: *deployed
+    volumes:
+      - ${ROLE_DIR:?}/scheduler:/broker:ro
+  analysis-worker:
+    <<: *deployed
+    volumes:
+      - ${ROLE_DIR:?}/analysis:/runtime:ro
+      - ${ROLE_DIR:?}/analysis:/broker:ro
+  ingestion-worker:
+    <<: *deployed
+    environment:
+      MARKET_TOKEN_FILE: /run/providers/market_token
+    volumes:
+      - ${ROLE_DIR:?}/ingestion:/runtime:ro
+      - ${ROLE_DIR:?}/ingestion:/broker:ro
+  calculation-worker:
+    <<: *deployed
+    volumes:
+      - ${ROLE_DIR:?}/calculation:/runtime:ro
+      - ${ROLE_DIR:?}/calculation:/broker:ro
+  operations-worker:
+    <<: *deployed
+    volumes:
+      - ${ROLE_DIR:?}/operations:/runtime:ro
+      - ${ROLE_DIR:?}/operations:/broker:ro
+networks:
+  managed: {}

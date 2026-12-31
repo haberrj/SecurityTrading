@@ -1,4 +1,4 @@
-"""Independent, bounded work loops. Leases and retry times survive process restarts."""
+"""Exchange calendar and feed access. Legacy SQLite claims support offline archives."""
 
 import logging
 import os
@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 
 from .archive import BERLIN, monday
-from .feeds import FeedStore, provider, updates
+from .feeds import FeedStore
 from .market import NY
 from .platformkit import retry_delay
 
@@ -52,7 +52,7 @@ def next_analysis(now):
 class Jobs:
     def __init__(self, archive):
         self.archive = archive
-        self.store = FeedStore(archive.path)
+        self.store = FeedStore(archive.path, getattr(archive, "pool", None))
 
     def claim(self, name, now, lease, manual=False):
         with closing(sqlite3.connect(self.store.path, timeout=10)) as db, db:
@@ -86,57 +86,6 @@ class Jobs:
                 ),
             )
 
-    def stage(self, name, stage):
-        with closing(sqlite3.connect(self.store.path)) as db, db:
-            db.execute(
-                "UPDATE jobs SET stage=?, lease=? WHERE name=?",
-                (stage, int(time.time()) + 600, name),
-            )
-
-    def work(self, name, task, stop, period):
-        while not stop.is_set():
-            now = int(time.time())
-            try:
-                if self.claim(name, now, 600):
-                    try:
-                        task()
-                        due = period() if callable(period) else time.time() + period
-                        self.finish(name, due)
-                    except Exception as exc:
-                        log.warning("worker=%s failure=%s", name, type(exc).__name__)
-                        self.finish(name, 0, type(exc).__name__)
-            except Exception as exc:
-                log.error("scheduler=%s failure=%s", name, type(exc).__name__)
-            stop.wait(10)
-
     def latest(self):
         index = self.archive.index()
         return self.archive.read(index[0]["id"]) if index else None
-
-    def prices(self):
-        now = datetime.now(NY)
-        bounds = session_bounds(now.date())
-        if not bounds or not bounds[0] <= now.timestamp() <= bounds[1] + 1800:
-            return
-        feed = provider("quotes", universes=os.getenv("UNIVERSES", "sp500,nasdaq"))
-        self.store.update_quotes(feed["items"], int(time.time()))
-
-    def tasks(self, vault):
-        from .delivery import alerts, deliver
-
-        yield "delivery", lambda: deliver(vault), 30
-        yield "alerts", lambda: alerts(vault, self.latest(), self.store), 300
-        if os.getenv("MARKET_URL"):
-            yield (
-                "quotes",
-                self.prices,
-                lambda: next_market(
-                    datetime.now(NY), max(15, int(os.getenv("QUOTE_MINUTES", "15"))), 30
-                ).timestamp(),
-            )
-        if os.getenv("ENABLE_EVENTS") == "1":
-            yield (
-                "events",
-                lambda: updates(self.store, self.latest()),
-                max(300, int(os.getenv("EVENT_SECONDS", "900"))),
-            )

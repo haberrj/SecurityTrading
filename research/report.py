@@ -180,11 +180,13 @@ def rank(rows):
     return picks
 
 
-def build(observations, session, previous=None, settings=DEFAULT, *, replay=False):
+def build(observations, session, previous=None, settings=DEFAULT, *, replay=False, prepared=False):
     # Compare both periods with the same assumptions, without changing either archive.
     if previous and previous.get("assumptions", DEFAULT.model_dump()) != settings.model_dump():
         previous = build(previous["rows"], previous["session"], settings=settings, replay=True)
-    if replay:
+    if prepared:
+        rows = observations
+    elif replay:
         rows = [revalue(row, settings) for row in observations]
     else:
         rows = [analyze(raw, session, settings) for raw in observations]

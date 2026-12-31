@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.lock .
 RUN pip install --no-cache-dir -r requirements.lock \
-    && useradd --create-home researcher && mkdir /app/data && chown researcher /app/data
+    && useradd --uid 1000 --create-home researcher && mkdir /app/data && chown researcher /app/data
 COPY research/ research/
 COPY Stocks/intrinsic_value.py Stocks/intrinsic_value.py
 COPY web/ web/

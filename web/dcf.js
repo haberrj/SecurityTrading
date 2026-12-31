@@ -34,7 +34,7 @@ function values() {
   };
 }
 
-export function setupDCF({ current, recalculate, refresh, save }) {
+export function setupDCF({ current, recalculate, save }) {
   let busy = false;
   let target;
 
@@ -46,9 +46,8 @@ export function setupDCF({ current, recalculate, refresh, save }) {
       report?.assumptions || status.active || status.defaults,
     );
     $('#restore').hidden = !report?.original_assumptions;
-    $('#saved-dcf').textContent = assumptionSummary(status.defaults);
+    $('#saved-dcf').textContent = assumptionSummary(status.personal || status.defaults);
     $('#recalculate').disabled = busy || !target;
-    $('#fetch-data').disabled = busy || status.running || !current().mayRefresh;
     $('#save-dcf').disabled = busy;
     $('#reset-dcf').disabled = busy;
     $('#cancel-dcf').disabled = busy;
@@ -58,10 +57,14 @@ export function setupDCF({ current, recalculate, refresh, save }) {
   $('#configure').onclick = () => {
     const { report, status } = current();
     target = report?.id;
-    fill(report?.assumptions || status.active || status.defaults);
+    fill(
+      report?.original_assumptions
+        ? report.assumptions
+        : status.personal || report?.assumptions || status.defaults,
+    );
     $('#calc-help').textContent = target
-      ? `Recalculate using the ${date(report.session)} close, or fetch fresh data to create a new report.`
-      : 'Fetch fresh data to create a report. Recalculation is available once a report is complete.';
+      ? `Recalculate using the ${date(report.session)} close. This uses saved data only.`
+      : 'Calculations become available when the first report is published.';
     update();
     dialog.showModal();
   };
@@ -84,12 +87,10 @@ export function setupDCF({ current, recalculate, refresh, save }) {
       if (action === 'save') {
         feedback('Saving…');
         await save(settings);
-        feedback('Saved for future scheduled runs. The current report is unchanged.');
+        feedback('Saved for your next calculation. Shared reports are unchanged.');
       } else {
-        const fresh = action === 'refresh';
-        feedback(fresh ? 'Starting a new screen…' : 'Recalculating the saved report…');
-        if (fresh) await refresh(settings);
-        else await recalculate(target, settings);
+        feedback('Calculating from stored data…');
+        await recalculate(target, settings);
         dialog.close();
       }
     } catch (e) {
@@ -104,7 +105,7 @@ export function setupDCF({ current, recalculate, refresh, save }) {
   form.onsubmit = (e) => {
     e.preventDefault();
     const action = e.submitter?.value;
-    if (action === 'refresh' || target) apply(action);
+    if (target) apply(action);
   };
   return update;
 }

@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
 from unittest import TestCase
 
 from fastapi.testclient import TestClient
@@ -49,45 +48,8 @@ class ArchiveTests(TestCase):
             a.publish([company()], SESSION, next_week)
         self.assertEqual(len(a.index()), 4)
 
-    def test_failure_retains_last_good_snapshot_and_pauses_retries(self):
-        def outage(*args, **kwargs):
-            raise ValueError("Example feed outage")
-
-        last = self.archive.publish([company()], SESSION, MONDAY)
-        service = Service(self.archive, fetch=outage)
-        day = MONDAY + timedelta(days=7)
-        with self.assertLogs("research.service", level="ERROR"):
-            self.assertTrue(service.start(day, automatic=True))
-            service.worker.join(timeout=3)
-        self.assertFalse(service.start(day, automatic=True))
-        self.assertFalse(service.status()["running"])
-        self.assertIn("outage", service.status()["error"])
-        self.assertEqual(self.archive.index()[0]["id"], last)
-
-    def test_catchup_and_restart(self):
-        def simulated(now, progress, on_row, settings):
-            return [company()], SESSION
-
-        service = Service(self.archive, fetch=simulated)
-        self.assertTrue(service.start(MONDAY + timedelta(days=1), automatic=True))
-        service.worker.join(timeout=3)
-        new = Service(Archive(self.archive.path), fetch=simulated)
-        self.assertFalse(new.start(MONDAY + timedelta(days=2), automatic=True))
-        self.assertTrue(new.start(MONDAY + timedelta(days=7), automatic=True))
-        new.worker.join(timeout=3)
-        self.assertEqual(len(self.archive.index()), 2)
-
-    def test_api_while_in_progress_and_after_publication(self):
-        arrived, release = Event(), Event()
-
-        def delayed(now, progress, on_row, settings):
-            on_row(company(), SESSION)
-            progress(3, 10)
-            arrived.set()
-            release.wait(5)
-            return [company()], SESSION
-
-        service = Service(self.archive, fetch=delayed, scheduled=False)
+    def test_web_cannot_dispatch_collection(self):
+        service = Service(self.archive)
         with TestClient(create_app(service)) as c:
             headers = {"X-Research": "refresh"}
             self.assertEqual(c.get("/health").json(), {"ok": True})
@@ -100,18 +62,10 @@ class ArchiveTests(TestCase):
                 ).status_code,
                 403,
             )
-            self.assertEqual(c.post("/api/refresh", headers=headers).status_code, 202)
-            try:
-                self.assertTrue(arrived.wait(3))
-                self.assertEqual(c.post("/api/refresh", headers=headers).status_code, 409)
-                self.assertEqual(c.get("/api/status").json()["available"], 1)
-                self.assertEqual(c.get("/api/reports/0").json()["picks"], [])
-                self.assertEqual(c.get("/api/reports/0/fix").json()["symbol"], "FIX")
-                self.assertEqual(self.archive.index(), [])
-            finally:
-                release.set()
-                service.worker.join(timeout=3)
+            self.assertEqual(c.post("/api/refresh", headers=headers).status_code, 410)
+            self.assertEqual(self.archive.index(), [])
             self.assertEqual(c.get("/api/reports/0").status_code, 404)
+            self.archive.publish([company()], SESSION, MONDAY)
             self.assertEqual(c.get("/api/reports/1").json()["picks"], ["FIX"])
             self.assertEqual(c.get("/api/reports/1/UNKNOWN").status_code, 404)
             note = c.get("/api/reports/1/fix").json()

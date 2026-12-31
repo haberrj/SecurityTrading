@@ -28,8 +28,7 @@ def health(service):
     latest = service.archive.index()[:1]
     stale = bool(
         latest
-        and time.time() - datetime.fromisoformat(latest[0]["started"]).timestamp()
-        > 86400 * 4
+        and time.time() - datetime.fromisoformat(latest[0]["started"]).timestamp() > 86400 * 4
     )
     failures = [
         name
@@ -37,16 +36,16 @@ def health(service):
         if j["error"]
         or j["lease"]
         and j["lease"] < time.time()
+        or j["lease"]
+        and (j.get("progressed") or j["started"]) < time.time() - 900
         or not j["lease"]
         and j["due"]
         and j["due"] < time.time() - 900
     ]
+    if service.scheduled:
+        failures.extend(key for key in ("ingestion", "analysis") if key not in jobs)
     return dict(
-        status="degraded"
-        if failures or stale
-        else "operational"
-        if latest
-        else "initializing",
+        status="degraded" if failures or stale else "operational" if latest else "initializing",
         asof=latest[0]["session"] if latest else None,
         stale=stale,
         failed_jobs=len(failures),
@@ -98,6 +97,12 @@ def metrics(t, service):
     state = health(service)
     if state["status"] == "degraded":
         alerts.append("Check jobs and source freshness")
+    providers = service.jobs.store.providers()
+    if any(
+        p.get("daily_limit") and p["calls"] >= p["daily_limit"] or p.get("blocked", 0) > now
+        for p in providers
+    ):
+        alerts.append("Market provider paused or quota exhausted")
     if costs >= float(os.getenv("DAILY_COST_ALERT", "10")):
         alerts.append("Provider budget")
     queue = t.items("mail")
@@ -115,7 +120,7 @@ def metrics(t, service):
         paid_minor_units=dict(revenue),
         ai_calls_24h=len(usage),
         estimated_ai_usd=costs,
-        estimated_feed_usd=sum(r["cost"] for r in service.jobs.store.providers()),
+        estimated_feed_usd=sum(r["cost"] for r in providers),
         email_pending=len(queue),
         alerts=alerts,
         http=dict(requests),
@@ -149,6 +154,7 @@ def dashboard(request: Request):
             metrics=metrics(t, service),
             jobs=service.jobs.store.jobs(),
             providers=service.jobs.store.providers(),
+            recent_runs=service.jobs.store.recent_runs(),
             users=users,
             tickets=[dict(v, id=k) for _, k, v in t.items("ticket")],
             flags={k: v for _, k, v in t.items("flag")},
@@ -157,9 +163,7 @@ def dashboard(request: Request):
 
 
 class Change(Input):
-    action: Literal[
-        "suspend", "restore", "flag", "reply", "announcement", "changelog", "idea"
-    ]
+    action: Literal["suspend", "restore", "flag", "reply", "announcement", "changelog", "idea"]
     key: str = Field(max_length=100)
     text: str = Field(default="", max_length=2000)
     percent: int = Field(default=0, ge=0, le=100)
@@ -244,7 +248,7 @@ def guard(request):
                 12 if auth else 90,
                 60,
             )
-            if path in ("/api/refresh", "/api/settings/dcf") and (
+            if path == "/api/refresh" and (
                 environment() != "development" or os.getenv("ADMIN_REFRESH") == "1"
             ):
                 current(t, request, admin=True)

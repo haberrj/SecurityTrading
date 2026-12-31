@@ -4,6 +4,9 @@ umask 077
 : "${RESTIC_REPOSITORY:?Set an encrypted offsite repository for this environment}"
 : "${RESTIC_PASSWORD_FILE:?Supply the repository key via secret mount}"
 : "${APP_ENV:?Choose an environment}"
+if [ "$APP_ENV" != development ]; then
+  export COMPOSE_FILE=compose.yaml:deploy/managed.yaml COMPOSE_ENV_FILES="${RUNTIME_ENV:?}" COMPOSE_PROJECT_NAME="securities-$APP_ENV"
+fi
 case "$RESTIC_REPOSITORY" in s3:*|sftp:*|rest:*|azure:*|b2:*|gs:*) ;; *) echo "Use an offsite repository" >&2; exit 1 ;; esac
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 tmp=$(mktemp -d)

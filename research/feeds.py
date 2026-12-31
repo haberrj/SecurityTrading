@@ -5,7 +5,7 @@ import os
 import re
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -79,10 +79,7 @@ def listings(items):
         sid = item["security_id"]
         symbol = item["symbol"]
         kind = item.get("instrument")
-        if (
-            kind not in {"equity", "etf"}
-            or item.get("listing_status", "active") != "active"
-        ):
+        if kind not in {"equity", "etf"} or item.get("listing_status", "active") != "active":
             continue
         if not sid or not re.fullmatch(SYMBOL, symbol):
             raise ValueError("Invalid security")
@@ -92,9 +89,7 @@ def listings(items):
             raise ValueError("Use exchange-qualified symbols")
         symbols[symbol] = sid
         old = by_id.get(sid, {})
-        if old and (
-            old["currency"] != item["currency"] or old.get("asof") != item.get("asof")
-        ):
+        if old and (old["currency"] != item["currency"] or old.get("asof") != item.get("asof")):
             raise ValueError("Incompatible overlapping listings")
         row = {**old, **item}
         row["market_source"] = "gateway"
@@ -126,8 +121,7 @@ def licensed_screen(now, progress, on_row, fetch=provider):
                 or any(d > session for d, _ in r.get("history", []))
                 or (r.get("close_date") or "") > session
                 or any(
-                    (f.get("filed") or "") > now.date().isoformat()
-                    for f in r.get("filings", [])
+                    (f.get("filed") or "") > now.date().isoformat() for f in r.get("filings", [])
                 )
             ):
                 raise ValueError("Future market input")
@@ -146,9 +140,7 @@ def licensed_screen(now, progress, on_row, fetch=provider):
     eligible = listings(rows)
     if (now.date() - datetime.fromisoformat(session).date()).days > 5:
         raise ValueError("Stale session")
-    priced = sum(
-        r.get("close_date") == session and bool(r.get("price")) for r in eligible
-    )
+    priced = sum(r.get("close_date") == session and bool(r.get("price")) for r in eligible)
     if not eligible or priced < 0.8 * len(eligible):
         raise ValueError("Insufficient quote coverage")
     if page.get("benchmark"):
@@ -171,9 +163,35 @@ class Quote(BaseModel):
     delay_minutes: int = Field(ge=0)
 
 
+class _Postgres:
+    """Adapt FeedStore's small, fixed SQL statements to psycopg."""
+
+    def __init__(self, db):
+        self.db = db
+        self.row_factory = None
+
+    def execute(self, statement, params=()):
+        from psycopg.rows import dict_row
+
+        cursor = self.db.cursor(row_factory=dict_row if self.row_factory else None)
+        return cursor.execute(statement.replace("?", "%s"), params)
+
+
 class FeedStore:
-    def __init__(self, path):
+    @contextmanager
+    def transaction(self):
+        if self.pool:
+            with self.pool.connection() as db:
+                yield _Postgres(db)
+        else:
+            with closing(sqlite3.connect(self.path)) as db, db:
+                yield db
+
+    def __init__(self, path, pool=None):
         self.path = path
+        self.pool = pool
+        if pool:
+            return
         with closing(sqlite3.connect(path)) as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS quotes(symbol TEXT PRIMARY KEY, ts INTEGER, payload TEXT);
@@ -187,17 +205,28 @@ class FeedStore:
                attempts INTEGER DEFAULT 0, error TEXT, stage TEXT, cost REAL DEFAULT 0);
             """)
 
-    def update_quotes(self, quotes, now):
+    def update_quotes(self, quotes, now, provider="MARKET"):
         parsed = [Quote.model_validate(x) for x in quotes]
         if not parsed:
             raise ValueError("No quotes")
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with self.transaction() as db:
             for q in parsed:
                 when = stamp(q.asof)
                 if when > now:
                     raise ValueError("Future quote")
                 if not q.delay_minutes and os.getenv("REALTIME_RIGHTS") != "1":
                     continue
+                if self.pool:
+                    previous = db.execute(
+                        """SELECT payload FROM quote_versions WHERE symbol=?
+                        AND observed=? AND provider=? ORDER BY retrieved DESC LIMIT 1""",
+                        (q.symbol, when, provider),
+                    ).fetchone()
+                    if not previous or previous[0] != q.model_dump():
+                        db.execute(
+                            "INSERT INTO quote_versions VALUES (?,?,?,?,?::jsonb)",
+                            (q.symbol, when, now, provider, q.model_dump_json()),
+                        )
                 db.execute(
                     """INSERT INTO quotes VALUES (?,?,?) ON CONFLICT(symbol) DO UPDATE SET
                     ts=excluded.ts,payload=excluded.payload WHERE excluded.ts>=quotes.ts""",
@@ -205,11 +234,22 @@ class FeedStore:
                 )
 
     def quotes(self, now=None):
-        now = now or int(time.time())
-        with closing(sqlite3.connect(self.path)) as db:
+        asof = now is not None
+        now = now if asof else int(time.time())
+        with self.transaction() as db:
             out = {}
-            for sym, ts, data in db.execute("SELECT * FROM quotes"):
-                q = json.loads(data)
+            rows = (
+                db.execute(
+                    """SELECT DISTINCT ON (symbol) symbol, observed, payload
+                  FROM quote_versions WHERE observed<=? AND retrieved<=?
+                  ORDER BY symbol,observed DESC,retrieved DESC""",
+                    (now, now),
+                )
+                if self.pool and asof
+                else db.execute("SELECT * FROM quotes WHERE ts<=?", (now,))
+            )
+            for sym, ts, data in rows:
+                q = data if isinstance(data, dict) else json.loads(data)
                 stale = now - ts > (q["delay_minutes"] + 20) * 60
                 label = (
                     "stale"
@@ -223,7 +263,7 @@ class FeedStore:
 
     def ingest(self, source, items, now):
         changes = 0
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with self.transaction() as db:
             for item in items:
                 symbol = item["symbol"]
                 published = stamp(item["published"])
@@ -268,7 +308,7 @@ class FeedStore:
             count = self.ingest(name, fetch(), int(time.time()))
         except Exception as exc:
             error = type(exc).__name__
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with self.transaction() as db:
             db.execute(
                 """INSERT INTO sources VALUES (?,?,?,?,1,?) ON CONFLICT(name)
               DO UPDATE SET refreshed=CASE WHEN excluded.failure IS NULL THEN excluded.refreshed ELSE sources.refreshed END,
@@ -278,30 +318,49 @@ class FeedStore:
         return error
 
     def providers(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        with self.transaction() as db:
             db.row_factory = sqlite3.Row
-            return [dict(row) for row in db.execute("SELECT * FROM sources")]
+            data = [dict(row) for row in db.execute("SELECT * FROM sources")]
+            if self.pool:
+                data.extend(
+                    dict(row)
+                    for row in db.execute("""SELECT provider AS name,last_success AS refreshed,
+                last_error AS failure,
+                CASE WHEN day=floor(extract(epoch from now()) / 86400) THEN calls ELSE 0 END AS calls,
+                daily_limit,blocked,cost,failures AS count,last_failure,fallback_reason FROM budgets ORDER BY provider""")
+                )
+                for item in data:
+                    if item.get("daily_limit"):
+                        item["remaining"] = max(0, item["daily_limit"] - item["calls"])
+            return data
 
     def history(self, asof=None, symbol=None):
         when = int(time.time()) if asof is None else asof
-        with closing(sqlite3.connect(self.path)) as db:
+        with self.transaction() as db:
             result = {}
             for source, key, ts, body in db.execute(
                 """SELECT source,external_id,retrieved,payload
-                FROM events WHERE retrieved<=? AND published<=? AND (? IS NULL OR symbol=?)
+                FROM events WHERE retrieved<=? AND published<=? AND (CAST(? AS TEXT) IS NULL OR symbol=?)
                 ORDER BY retrieved DESC""",
                 (when, when, symbol, symbol),
             ):
                 if (source, key) not in result:
-                    result[source, key] = dict(
-                        json.loads(body), source=source, retrieved=ts
-                    )
-            return sorted(
-                result.values(), key=lambda x: stamp(x["published"]), reverse=True
+                    result[source, key] = dict(json.loads(body), source=source, retrieved=ts)
+            return sorted(result.values(), key=lambda x: stamp(x["published"]), reverse=True)
+
+    def recent_runs(self):
+        if not self.pool:
+            return []
+        with self.transaction() as db:
+            db.row_factory = sqlite3.Row
+            return list(
+                db.execute(
+                    """SELECT token AS run_id,name,started,finished,outcome, detail,coalesce(finished,extract(epoch from now())::bigint)-started AS duration FROM job_history ORDER BY started DESC LIMIT 50"""
+                )
             )
 
     def jobs(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        with self.transaction() as db:
             db.row_factory = sqlite3.Row
             return {r["name"]: dict(r) for r in db.execute("SELECT * FROM jobs")}
 
@@ -396,15 +455,13 @@ def insider_batch(store, client, now):
         ):
             continue
         url = re.sub(r"/xsl[^/]+/", "/", e["url"])
-        if not re.fullmatch(
-            r"https://www\.sec\.gov/Archives/edgar/data/\d+/\d+/[\w.-]+\.xml", url
-        ):
+        if not re.fullmatch(r"https://www\.sec\.gov/Archives/edgar/data/\d+/\d+/[\w.-]+\.xml", url):
             continue
         limit -= 1
         yield from ownership(client.get(url), e)
 
 
-def updates(store, report):
+def updates(store, report, fetch=provider, client=None):
     now = int(time.time())
     failures = []
     if os.getenv("MARKET_URL"):
@@ -412,7 +469,7 @@ def updates(store, report):
         failures.append(
             store.source(
                 "licensed",
-                lambda: provider("events", since=max(0, last - 600))["items"],
+                lambda: fetch("events", since=max(0, last - 600))["items"],
                 float(os.getenv("EVENT_CALL_USD", "0")),
             )
         )
@@ -424,14 +481,10 @@ def updates(store, report):
                 float(config.get("cost", 0)),
             )
         )
-    if (
-        report
-        and os.getenv("SEC_EVENTS", "1" if environment() == "development" else "0")
-        == "1"
-    ):
+    if report and os.getenv("SEC_EVENTS", "1" if environment() == "development" else "0") == "1":
         from .network import HTTP
 
-        client = HTTP()
+        client = client or HTTP()
         rows = [r for r in report["rows"] if str(r["cik"]).isdigit()]
         count = min(len(rows), int(os.getenv("SEC_BATCH", "30")))
         if count:
@@ -443,20 +496,16 @@ def updates(store, report):
                         "EDGAR",
                         lambda: sec_events(
                             json.loads(
-                                client.get(
-                                    f"https://data.sec.gov/submissions/CIK{cik}.json"
-                                )
+                                client.get(f"https://data.sec.gov/submissions/CIK{cik}.json")
                             ),
                             row["symbol"],
                         ),
                     )
                 )
             failures.append(
-                store.source(
-                    "Ownership", lambda: insider_batch(store, client, int(time.time()))
-                )
+                store.source("Ownership", lambda: insider_batch(store, client, int(time.time())))
             )
-    with closing(sqlite3.connect(store.path)) as db, db:
+    with store.transaction() as db:
         db.execute(
             "DELETE FROM events WHERE retrieved<?",
             (now - int(os.getenv("EVENT_RETENTION_DAYS", "365")) * 86400,),

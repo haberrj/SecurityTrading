@@ -25,7 +25,6 @@ let report,
   page = 1,
   savedOnly = false,
   dcfOnly = false,
-  followRefresh = false,
   feature = 0;
 let saved = new Set(),
   requestId = 0,
@@ -423,6 +422,19 @@ document.addEventListener('keydown', (e) => {
 
 async function load(id, settings) {
   const token = ++requestId;
+  if (settings) {
+    let calculation = await submit('v1/scenarios/' + id, 'POST', 'web', settings);
+    const job = calculation.job;
+    const deadline = Date.now() + 300000;
+    while (['queued', 'running'].includes(calculation.state)) {
+      if (token !== requestId) return;
+      if (Date.now() > deadline) throw new Error('Calculation timed out. Check worker status.');
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      calculation = await get('v1/scenarios/' + job);
+    }
+    if (!['ready', 'local'].includes(calculation.state))
+      throw new Error('Calculation unavailable. Try again later.');
+  }
   const data = await get('reports/' + id + scenarioQuery(settings));
   if (token !== requestId) return;
   if (id !== report?.id || settings || report?.original_assumptions) {
@@ -453,7 +465,6 @@ async function load(id, settings) {
     });
 }
 $('#report').onchange = $('#restore').onclick = () => {
-  followRefresh = false;
   load(Number($('#report').value)).catch((e) => message(e.message));
 };
 
@@ -465,15 +476,14 @@ async function poll() {
     const latest = s.reports[0]?.id;
     const updated = latest !== status?.reports[0]?.id;
     const onLatest =
-      followRefresh ||
-      !report ||
-      report.provisional ||
-      (!report.original_assumptions && report.id === status?.reports[0]?.id);
-    $('#run').disabled = s.running;
-    $('#run').classList.toggle('running', s.running);
+      !report || report.provisional || (!report.original_assumptions && report.id === status?.reports[0]?.id);
     $('#schedule').textContent = s.scheduled
-      ? `Next refresh · ${when(s.next_run)} · ${s.stage}`
-      : 'Manual refresh';
+      ? s.running
+        ? 'Background ' + s.stage
+        : s.next_run
+          ? 'Next check · ' + when(s.next_run)
+          : 'Waiting for the scheduler'
+      : 'Scheduled updates paused';
     $('#archive').hidden = !latest;
     if (updated || !report) {
       $('#report').innerHTML = s.reports
@@ -482,22 +492,45 @@ async function poll() {
       if (!onLatest) $('#report').value = report.id;
     }
     const stale = latest && Date.now() - Date.parse(s.reports[0].session) > 8 * 86400000;
+    const progress = s.total ? ' · ' + s.completed + ' of ' + s.total + ' ' + (s.coverage?.unit || 'tasks') : '';
+    const coverage = s.jobs?.ingestion?.coverage;
+    const counts = coverage?.securities
+      ? ' · ' +
+        coverage.prices +
+        ' prices, ' +
+        coverage.estimates +
+        ' estimates, ' +
+        coverage.filings +
+        ' filings across ' +
+        coverage.securities +
+        ' securities'
+      : '';
     message(
-      s.running
-        ? `Refreshing · ${s.available} securities processed${latest ? '. Showing saved results until the refresh finishes.' : '. Partial results until all feeds finish.'}`
-        : s.error || (stale && onLatest ? 'Latest available close is more than a week old.' : ''),
+      s.error
+        ? s.error + counts
+        : s.running
+          ? 'Background ' +
+            s.stage +
+            progress +
+            (latest ? '. Showing saved results.' : ' · ' + s.available + ' securities available')
+          : stale && onLatest
+            ? 'Latest available close is more than a week old.'
+            : '',
     );
     if (latest && (updated || !report || report.provisional) && onLatest) await load(latest);
-    else if (!latest && s.running && s.available && s.available !== report?.rows.length) await load(0);
-    else if (!latest && (!report || !s.running)) {
-      report = null;
+    else if (
+      !latest &&
+      s.available &&
+      (s.batch !== status?.batch || Math.min(500, s.available) !== report?.rows.length)
+    )
+      await load(0);
+    else if (!latest && !s.available && !report) {
       $('#workspace').hidden = true;
       $('#empty').hidden = false;
-      $('#empty').innerHTML = s.running
-        ? '<h2>Collecting market data</h2><p>Prices, analyst estimates and SEC filings will appear as they arrive. You can leave this page open.</p>'
-        : '<h2>No saved research yet</h2><p>Run a screen to fetch the configured listings and build the first report.</p>';
+      $('#empty').innerHTML = s.scheduled
+        ? '<h2>Preparing the first report</h2><p>Prices, estimates and filings appear automatically as workers collect them.</p>'
+        : '<h2>No saved research yet</h2><p>Scheduled updates are paused. Enable the ingestion worker to build the first report.</p>';
     }
-    if (!s.running) followRefresh = false;
     status = s;
     updateDCF();
   } catch (e) {
@@ -506,27 +539,13 @@ async function poll() {
     polling = false;
   }
 }
-async function startScreen(settings) {
-  $('#run').disabled = true;
-  try {
-    await submit('refresh', 'POST', 'refresh', settings);
-    followRefresh = true;
-    await poll();
-  } catch (e) {
-    $('#run').disabled = status.running;
-    throw e;
-  }
-}
 const updateDCF = setupDCF({
-  current: () => ({ report, status, mayRefresh: state.session?.may_refresh }),
+  current: () => ({ report, status }),
   recalculate: load,
-  refresh: startScreen,
   save: async (settings) => {
-    status.defaults = await submit('settings/dcf', 'PUT', 'settings', settings);
+    status.personal = await submit('settings/dcf', 'PUT', 'settings', settings);
   },
 });
-$('#run').onclick = () =>
-  startScreen(report?.assumptions || status.defaults).catch((e) => message(e.message));
 await connect({
   dialog,
   message,
