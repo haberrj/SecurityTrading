@@ -47,7 +47,7 @@ def chart_url(symbol):
 
 
 def snapshot_url(symbol):
-    return f"https://finviz.com/quote.ashx?t={symbol.replace('.', '-')}"
+    return f"https://finviz.com/quote?t={symbol.replace('.', '-')}"
 
 
 def facts_url(cik):
