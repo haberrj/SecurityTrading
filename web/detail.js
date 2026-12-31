@@ -13,6 +13,7 @@ import {
   spark,
   assumptionPct,
   assumptionSummary,
+  evidenceLink,
 } from './ui.js';
 
 function amount(row) {
@@ -24,9 +25,7 @@ function amount(row) {
         : new Intl.NumberFormat('en-US', { style: 'currency', currency: row.currency }).format(value);
 }
 function link(url, label) {
-  return /^https?:\/\//i.test(url || '')
-    ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ${icon('out')}</a>`
-    : '';
+  return evidenceLink(url, label);
 }
 function group(heading, html) {
   return `<details><summary>${heading}</summary><div class="detail-body">${html}</div></details>`;

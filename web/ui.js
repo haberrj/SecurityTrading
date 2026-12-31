@@ -27,6 +27,15 @@ export const esc = (text) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
+// Evidence links accept only HTTPS URLs without embedded credentials.
+export function evidenceLink(url, label) {
+  try {
+    const target = new URL(url);
+    if (target.protocol === 'https:' && !target.username && !target.password)
+      return `<a href="${esc(target.href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
+  } catch { /* Invalid evidence URL: render the label only. */ }
+  return esc(label);
+}
 export const num = (v, d = 2) =>
   v == null ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 export const money = (v) => (v == null ? '—' : '$' + num(v));

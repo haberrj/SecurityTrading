@@ -6,7 +6,6 @@ from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
@@ -16,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import accounts, billing, delivery, intelligence, operations, workspace
 from .archive import Archive
 from .contracts import Detail, Report, Status
+from .security import BoundedBody
 from .service import Service
 from .valuation import DCFSettings
 from .vault import Vault, environment
@@ -81,6 +81,7 @@ def create_app(service=None):
     )
     app.state.vault = Vault(service.archive)
     app.state.service = service
+    app.add_middleware(BoundedBody)
     app.middleware("http")(operations.middleware)
     for module in (accounts, delivery, workspace, billing, intelligence, operations):
         app.include_router(module.router)
@@ -93,6 +94,9 @@ def create_app(service=None):
             "default-src 'self'; style-src 'self'; img-src 'self' data:; "
             "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'"
         )
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"
@@ -134,7 +138,9 @@ def create_app(service=None):
 
     @app.get("/api/v1/reports/{report_id}", response_model=Report)
     @app.get("/api/reports/{report_id}")
-    def report(report_id: int, request: Request, settings: Annotated[DCFSettings, Query()]):
+    def report(
+        report_id: int, request: Request, settings: Annotated[DCFSettings, Query()]
+    ):
         data = report_for(report_id, request, settings)
         compact = []
         fields = (
@@ -208,7 +214,10 @@ def create_app(service=None):
     )
     @app.get("/api/reports/{report_id}/{symbol}")
     def detail(
-        report_id: int, symbol: str, request: Request, settings: Annotated[DCFSettings, Query()]
+        report_id: int,
+        symbol: str,
+        request: Request,
+        settings: Annotated[DCFSettings, Query()],
     ):
         data = report_for(report_id, request, settings)
         for row in data["rows"]:
@@ -222,10 +231,7 @@ def create_app(service=None):
         raise HTTPException(404, "No such constituent in this report")
 
     def check_origin(request, action):
-        origin = request.headers.get("origin")
-        if request.headers.get("x-research") != action or (
-            origin and urlsplit(origin).netloc != request.headers.get("host")
-        ):
+        if request.headers.get("x-research") != action:
             raise HTTPException(403, "Use the same-origin dashboard")
 
     @app.put("/api/settings/dcf")

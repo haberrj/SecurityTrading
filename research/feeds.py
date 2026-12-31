@@ -13,6 +13,7 @@ import httpx
 from defusedxml.ElementTree import fromstring
 from pydantic import BaseModel, ConfigDict, Field
 
+from .security import public_https_endpoint
 from .vault import environment, secret
 
 SYMBOL = r"^[A-Z0-9.^-]{1,20}$"
@@ -38,9 +39,7 @@ def stamp(value):
 
 
 def remote(url, headers=None, params=None, payload=None, timeout=None):
-    target = urlsplit(url)
-    if target.scheme != "https" or not target.netloc or target.username or target.password:
-        raise ValueError("HTTPS provider endpoint required")
+    public_https_endpoint(url)
     with httpx.stream(
         "POST" if payload is not None else "GET",
         url,
@@ -49,6 +48,7 @@ def remote(url, headers=None, params=None, payload=None, timeout=None):
         headers=headers,
         timeout=timeout or float(os.getenv("PROVIDER_TIMEOUT", "20")),
         trust_env=False,
+        follow_redirects=False,
     ) as response:
         response.raise_for_status()
         result = bytearray()
@@ -79,7 +79,10 @@ def listings(items):
         sid = item["security_id"]
         symbol = item["symbol"]
         kind = item.get("instrument")
-        if kind not in {"equity", "etf"} or item.get("listing_status", "active") != "active":
+        if (
+            kind not in {"equity", "etf"}
+            or item.get("listing_status", "active") != "active"
+        ):
             continue
         if not sid or not re.fullmatch(SYMBOL, symbol):
             raise ValueError("Invalid security")
@@ -89,7 +92,9 @@ def listings(items):
             raise ValueError("Use exchange-qualified symbols")
         symbols[symbol] = sid
         old = by_id.get(sid, {})
-        if old and (old["currency"] != item["currency"] or old.get("asof") != item.get("asof")):
+        if old and (
+            old["currency"] != item["currency"] or old.get("asof") != item.get("asof")
+        ):
             raise ValueError("Incompatible overlapping listings")
         row = {**old, **item}
         row["market_source"] = "gateway"
@@ -121,7 +126,8 @@ def licensed_screen(now, progress, on_row, fetch=provider):
                 or any(d > session for d, _ in r.get("history", []))
                 or (r.get("close_date") or "") > session
                 or any(
-                    (f.get("filed") or "") > now.date().isoformat() for f in r.get("filings", [])
+                    (f.get("filed") or "") > now.date().isoformat()
+                    for f in r.get("filings", [])
                 )
             ):
                 raise ValueError("Future market input")
@@ -140,7 +146,9 @@ def licensed_screen(now, progress, on_row, fetch=provider):
     eligible = listings(rows)
     if (now.date() - datetime.fromisoformat(session).date()).days > 5:
         raise ValueError("Stale session")
-    priced = sum(r.get("close_date") == session and bool(r.get("price")) for r in eligible)
+    priced = sum(
+        r.get("close_date") == session and bool(r.get("price")) for r in eligible
+    )
     if not eligible or priced < 0.8 * len(eligible):
         raise ValueError("Insufficient quote coverage")
     if page.get("benchmark"):
@@ -285,8 +293,12 @@ class FeedStore:
                 (when, when, symbol, symbol),
             ):
                 if (source, key) not in result:
-                    result[source, key] = dict(json.loads(body), source=source, retrieved=ts)
-            return sorted(result.values(), key=lambda x: stamp(x["published"]), reverse=True)
+                    result[source, key] = dict(
+                        json.loads(body), source=source, retrieved=ts
+                    )
+            return sorted(
+                result.values(), key=lambda x: stamp(x["published"]), reverse=True
+            )
 
     def jobs(self):
         with closing(sqlite3.connect(self.path)) as db:
@@ -384,7 +396,9 @@ def insider_batch(store, client, now):
         ):
             continue
         url = re.sub(r"/xsl[^/]+/", "/", e["url"])
-        if not re.fullmatch(r"https://www\.sec\.gov/Archives/edgar/data/\d+/\d+/[\w.-]+\.xml", url):
+        if not re.fullmatch(
+            r"https://www\.sec\.gov/Archives/edgar/data/\d+/\d+/[\w.-]+\.xml", url
+        ):
             continue
         limit -= 1
         yield from ownership(client.get(url), e)
@@ -410,7 +424,11 @@ def updates(store, report):
                 float(config.get("cost", 0)),
             )
         )
-    if report and os.getenv("SEC_EVENTS", "1" if environment() == "development" else "0") == "1":
+    if (
+        report
+        and os.getenv("SEC_EVENTS", "1" if environment() == "development" else "0")
+        == "1"
+    ):
         from .network import HTTP
 
         client = HTTP()
@@ -425,14 +443,18 @@ def updates(store, report):
                         "EDGAR",
                         lambda: sec_events(
                             json.loads(
-                                client.get(f"https://data.sec.gov/submissions/CIK{cik}.json")
+                                client.get(
+                                    f"https://data.sec.gov/submissions/CIK{cik}.json"
+                                )
                             ),
                             row["symbol"],
                         ),
                     )
                 )
             failures.append(
-                store.source("Ownership", lambda: insider_batch(store, client, int(time.time())))
+                store.source(
+                    "Ownership", lambda: insider_batch(store, client, int(time.time()))
+                )
             )
     with closing(sqlite3.connect(store.path)) as db, db:
         db.execute(

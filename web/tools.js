@@ -1,4 +1,4 @@
-import { $, esc, date, pct, num, assumptionSummary } from './ui.js';
+import { $, esc, date, pct, num, assumptionSummary, evidenceLink } from './ui.js';
 
 export const state = {
   user: null,
@@ -154,7 +154,7 @@ export function eventList(entries) {
       .slice(0, 100)
       .map(
         (e) =>
-          `<div class="record"><b>${esc(e.summary || e.symbol)}</b><br><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a><br>${esc(e.source)} · Published ${when(e.published)} · Received ${when(e.retrieved)}</div>`,
+          `<div class="record"><b>${esc(e.summary || e.symbol)}</b><br>${evidenceLink(e.url, e.title)}<br>${esc(e.source)} · Published ${when(e.published)} · Received ${when(e.retrieved)}</div>`,
       )
       .join('') || '<p>No matching evidence has been ingested.</p>'
   );

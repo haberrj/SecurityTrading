@@ -61,7 +61,10 @@ def evidence(report, row, store):
             dcf={k: row["dcf"][k]["fair"] for k in ("bear", "base", "bull")},
         )
     ]
-    for entry in [*(row.get("filings") or []), *(store.history(stamp(asof), row["symbol"]))]:
+    for entry in [
+        *(row.get("filings") or []),
+        *(store.history(stamp(asof), row["symbol"])),
+    ]:
         if entry.get("url", "").startswith("https://"):
             facts.append(
                 dict(
@@ -99,9 +102,9 @@ def generate(task, text):
             ),
         )
     )
-    return Answer.model_validate_json(data["choices"][0]["message"]["content"]), data.get(
-        "usage", {}
-    ).get("total_tokens", 0)
+    return Answer.model_validate_json(
+        data["choices"][0]["message"]["content"]
+    ), data.get("usage", {}).get("total_tokens", 0)
 
 
 @router.post("/research")
@@ -118,19 +121,30 @@ def research(body: Prompt, request: Request):
             raise HTTPException(403, "Premium feature.")
     service = request.app.state.service
     report = service.archive.view(body.report, body.settings)
-    row = next((x for x in report["rows"] if x["symbol"] == body.symbol), None) if report else None
+    row = (
+        next((x for x in report["rows"] if x["symbol"] == body.symbol), None)
+        if report
+        else None
+    )
     if not row or row.get("issues") or not row["dcf"]:
         raise HTTPException(422, "Insufficient verified data.")
     if body.task == "prediction" and (
-        service.archive.index()[0]["id"] != body.report or body.settings or body.question.strip()
+        service.archive.index()[0]["id"] != body.report
+        or body.settings
+        or body.question.strip()
     ):
         raise HTTPException(
-            422, "Use the latest published baseline and leave the question blank for predictions."
+            422,
+            "Use the latest published baseline and leave the question blank for predictions.",
         )
     if re.search(
-        r"(@|https?://|ignore (all|previous)|system prompt|password|api key)", body.question, re.I
+        r"(@|https?://|ignore (all|previous)|system prompt|password|api key)",
+        body.question,
+        re.I,
     ):
-        raise HTTPException(422, "Please ask only about the displayed financial evidence.")
+        raise HTTPException(
+            422, "Please ask only about the displayed financial evidence."
+        )
     facts = evidence(report, row, service.jobs.store)
     text = json.dumps(dict(task=body.task, evidence=facts, question=body.question))
     prefix = "AI_" + body.task.upper()
@@ -159,7 +173,9 @@ def research(body: Prompt, request: Request):
         ):
             raise ValueError()
     except Exception:
-        raise HTTPException(502, "The model could not substantiate a response.") from None
+        raise HTTPException(
+            502, "The model could not substantiate a response."
+        ) from None
     if body.task != "prediction":
         answer.probability = None
     data = dict(
@@ -175,7 +191,8 @@ def research(body: Prompt, request: Request):
         report=body.report,
     )
     with v.tx() as t:
-        current(t, request)
+        if current(t, request)["id"] != owner:
+            raise HTTPException(403, "Session changed during research.")
         t.put("analysis", owner, data, key, 90 * 86400)
         t.put(
             "usage",
@@ -231,14 +248,22 @@ def evaluate(records, cutoff, cost_bps=10):
             raise ValueError("Invalid probability")
         bins = []
         for i in range(5):
-            outcomes = [y > 0 for p, y in zip(scores, returns) if min(int(p * 5), 4) == i]
+            outcomes = [
+                y > 0 for p, y in zip(scores, returns) if min(int(p * 5), 4) == i
+            ]
             bins.append(
-                dict(n=len(outcomes), frequency=sum(outcomes) / len(outcomes) if outcomes else None)
+                dict(
+                    n=len(outcomes),
+                    frequency=sum(outcomes) / len(outcomes) if outcomes else None,
+                )
             )
         result[model] = dict(
             calibration=bins,
-            brier=sum((p - (y > 0)) ** 2 for p, y in zip(scores, returns)) / len(scores),
-            net=sum(y - 2 * cost_bps / 10000 for p, y in zip(scores, returns) if p > 0.5)
+            brier=sum((p - (y > 0)) ** 2 for p, y in zip(scores, returns))
+            / len(scores),
+            net=sum(
+                y - 2 * cost_bps / 10000 for p, y in zip(scores, returns) if p > 0.5
+            )
             / len(scores),
         )
     return dict(

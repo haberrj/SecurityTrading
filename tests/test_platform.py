@@ -67,8 +67,12 @@ class PlatformTests(TestCase):
         self.assertEqual(self.c.get(self.path + "workspace").status_code, 401)
         owner = self.user()
         watch = self.post("watch", symbol="FIX").json()
-        self.assertEqual(self.post("portfolio", symbol="FIX", quantity=2, fee=1).status_code, 200)
-        self.assertEqual(self.post("portfolio", symbol="FIX", quantity=-3).status_code, 422)
+        self.assertEqual(
+            self.post("portfolio", symbol="FIX", quantity=2, fee=1).status_code, 200
+        )
+        self.assertEqual(
+            self.post("portfolio", symbol="FIX", quantity=-3).status_code, 422
+        )
         self.assertEqual(self.get("portfolio")["positions"][0]["pnl"], -1)
         self.post("alert", symbol="FIX", kind="below", threshold=51)
         self.post("filters", name="A", cap=100, dcf=dict(years=10))
@@ -86,7 +90,10 @@ class PlatformTests(TestCase):
         self.assertEqual(self.get("workspace")["ticket"], [])
         self.assertEqual(self.get("portfolio")["positions"], [])
         self.assertEqual(
-            self.post("journal", symbol="FIX", hypothesis="test", revises=j["id"]).status_code, 404
+            self.post(
+                "journal", symbol="FIX", hypothesis="test", revises=j["id"]
+            ).status_code,
+            404,
         )
         self.assertEqual(
             self.c.delete(self.path + "workspace/watch/" + watch["id"]).status_code, 404
@@ -108,31 +115,43 @@ class PlatformTests(TestCase):
         c = self.post("consent", ads=False, analytics=False, risk_version=RISK).json()
         self.assertIn("receipt", c)
         self.assertEqual(self.get("me")["ad"], "")
-        self.c.put(self.path + "profile", json=dict(name="Updated", theme="dark", avatar="🌊"))
+        self.c.put(
+            self.path + "profile", json=dict(name="Updated", theme="dark", avatar="🌊")
+        )
         self.assertEqual(self.get("me")["user"]["name"], "Updated")
         key = self.post("mfa/begin", password=self.pw).json()["secret"]
         otp = pyotp.TOTP(key).now()
         recovery = self.post("mfa/enable", password=self.pw, otp=otp).json()["secret"]
         self.assertNotIn("password", self.get("export")["account"])
-        self.assertEqual(self.post("recover", email="test@example.org").status_code, 202)
+        self.assertEqual(
+            self.post("recover", email="test@example.org").status_code, 202
+        )
         code = self.code(owner, "Reset")
         self.assertEqual(
-            self.post("reset", token=code, password=self.pw, otp=recovery).status_code, 200
+            self.post("reset", token=code, password=self.pw, otp=recovery).status_code,
+            200,
         )
         self.assertIsNone(self.get("me")["user"])
         self.assertEqual(
-            self.post("reset", token=code, password=self.pw, otp=recovery).status_code, 400
+            self.post("reset", token=code, password=self.pw, otp=recovery).status_code,
+            400,
         )
         with patch("time.time", return_value=time.time() + 60):
             self.assertEqual(
                 self.post(
-                    "login", email="test@example.org", password=self.pw, otp=pyotp.TOTP(key).now()
+                    "login",
+                    email="test@example.org",
+                    password=self.pw,
+                    otp=pyotp.TOTP(key).now(),
                 ).status_code,
                 200,
             )
         with patch("time.time", return_value=time.time() + 120):
             self.assertEqual(
-                self.post("delete", password=self.pw, otp=pyotp.TOTP(key).now()).status_code, 200
+                self.post(
+                    "delete", password=self.pw, otp=pyotp.TOTP(key).now()
+                ).status_code,
+                200,
             )
         with self.v.tx() as t:
             self.assertIsNone(t.get("user", owner))
@@ -209,7 +228,9 @@ class PlatformTests(TestCase):
 
         def send(key):
             raw = json.dumps(payload)
-            sig = hmac.new(key.encode(), f"{now}.{raw}".encode(), hashlib.sha256).hexdigest()
+            sig = hmac.new(
+                key.encode(), f"{now}.{raw}".encode(), hashlib.sha256
+            ).hexdigest()
             return self.c.post(
                 self.path + "billing/webhook",
                 content=raw,
@@ -248,7 +269,9 @@ class PlatformTests(TestCase):
             self.assertEqual(self.post("research", **query).status_code, 200)
             self.assertEqual(self.post("research", **query).status_code, 200)
             self.assertEqual(gen.call_count, 1)
-            self.assertEqual(self.post("research", **query, question="new").status_code, 429)
+            self.assertEqual(
+                self.post("research", **query, question="new").status_code, 429
+            )
         self.assertEqual(evaluate([dict(issued=1)], 2), {"count": 0})
 
     def test_predictions_require_fixed_inputs_and_a_probability(self):
@@ -265,12 +288,18 @@ class PlatformTests(TestCase):
         query = dict(symbol="FIX", report=1, task="prediction")
         with (
             patch.dict(
-                os.environ, ENABLE_AI="1", ENABLE_PREDICTION="1", AI_PREDICTION_DAILY_CALLS="3"
+                os.environ,
+                ENABLE_AI="1",
+                ENABLE_PREDICTION="1",
+                AI_PREDICTION_DAILY_CALLS="3",
             ),
             patch("research.intelligence.generate", return_value=(answer, 42)) as gen,
         ):
             self.assertEqual(
-                self.post("research", **query, question="Add more optimism").status_code, 422
+                self.post(
+                    "research", **query, question="Add more optimism"
+                ).status_code,
+                422,
             )
             self.assertEqual(
                 self.post("research", **query, settings=dict(years=7)).status_code, 422
@@ -278,14 +307,32 @@ class PlatformTests(TestCase):
             gen.assert_not_called()
             self.assertEqual(self.post("research", **query).status_code, 502)
             gen.return_value = (answer.model_copy(update={"probability": 0.55}), 42)
-            self.assertEqual(self.post("research", **query).json()["answer"]["probability"], 0.55)
+            self.assertEqual(
+                self.post("research", **query).json()["answer"]["probability"], 0.55
+            )
+
+    def test_failed_login_counts_against_account_limit(self):
+        self.user()
+        with self.v.tx() as t:
+            for _ in range(28):
+                t.limit("login:" + self.v.lookup("test@example.org"), 30, 3600)
+        failed = self.post(
+            "login", email="test@example.org", password="wrong password 123"
+        )
+        self.assertEqual(failed.status_code, 401)
+        self.assertEqual(
+            self.post("login", email="test@example.org", password=self.pw).status_code,
+            429,
+        )
 
     def test_contract_compatibility_and_security(self):
         schema = self.get("openapi.json")
         self.assertEqual(schema["info"]["version"], "1.0.0")
         for path in ["status", "reports/1", "reports/1/FIX"]:
             self.assertEqual(self.get(path), self.c.get("/api/" + path).json())
-        self.assertIn("frame-ancestors 'none'", self.c.get("/").headers["content-security-policy"])
+        self.assertIn(
+            "frame-ancestors 'none'", self.c.get("/").headers["content-security-policy"]
+        )
         self.assertEqual(
             self.c.post(
                 self.path + "register", headers={"Origin": "https://other.invalid"}

@@ -2,6 +2,7 @@
 
 import os
 
+from .security import canonical_origin
 from .vault import secret
 
 REQUIRED = (
@@ -38,6 +39,9 @@ def check():
     for k in ("MARKET_URL", "PUBLIC_ORIGIN"):
         if not os.getenv(k, "").startswith("https://"):
             missing.append(k)
+    origin = canonical_origin(os.getenv("PUBLIC_ORIGIN", ""))
+    if origin is None or origin[0] != "https":
+        missing.append("PUBLIC_ORIGIN must be an exact HTTPS origin")
     if os.getenv("DISPLAY_RIGHTS") != "1":
         missing.append("DISPLAY_RIGHTS")
     for mode in ("AI", "BILLING", "ADS", "PREDICTION", "EVENTS"):
@@ -46,4 +50,6 @@ def check():
     if os.getenv("MIGRATE") == "1":
         missing.append("runtime role must not migrate")
     if missing:
-        raise RuntimeError("Missing release prerequisites " + ", ".join(sorted(set(missing))))
+        raise RuntimeError(
+            "Missing release prerequisites " + ", ".join(sorted(set(missing)))
+        )

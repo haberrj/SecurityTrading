@@ -7,7 +7,6 @@ import time
 from collections import Counter
 from datetime import datetime
 from typing import Literal
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -16,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .accounts import Input, current, save, vault
 from .delivery import notify
+from .security import origin_allowed
 from .vault import environment, uid
 
 router = APIRouter()
@@ -28,7 +28,8 @@ def health(service):
     latest = service.archive.index()[:1]
     stale = bool(
         latest
-        and time.time() - datetime.fromisoformat(latest[0]["started"]).timestamp() > 86400 * 4
+        and time.time() - datetime.fromisoformat(latest[0]["started"]).timestamp()
+        > 86400 * 4
     )
     failures = [
         name
@@ -41,7 +42,11 @@ def health(service):
         and j["due"] < time.time() - 900
     ]
     return dict(
-        status="degraded" if failures or stale else "operational" if latest else "initializing",
+        status="degraded"
+        if failures or stale
+        else "operational"
+        if latest
+        else "initializing",
         asof=latest[0]["session"] if latest else None,
         stale=stale,
         failed_jobs=len(failures),
@@ -132,7 +137,12 @@ def dashboard(request: Request):
         t.audit(admin["id"], "admin_read")
         service = request.app.state.service
         users = [
-            dict(id=k, tier=u["tier"], verified=u["verified"], suspended=u.get("suspended", False))
+            dict(
+                id=k,
+                tier=u["tier"],
+                verified=u["verified"],
+                suspended=u.get("suspended", False),
+            )
             for _, k, u in t.items("user")
         ]
         return dict(
@@ -147,7 +157,9 @@ def dashboard(request: Request):
 
 
 class Change(Input):
-    action: Literal["suspend", "restore", "flag", "reply", "announcement", "changelog", "idea"]
+    action: Literal[
+        "suspend", "restore", "flag", "reply", "announcement", "changelog", "idea"
+    ]
     key: str = Field(max_length=100)
     text: str = Field(default="", max_length=2000)
     percent: int = Field(default=0, ge=0, le=100)
@@ -184,7 +196,9 @@ def change(body: Change, request: Request):
             )
         else:
             post = t.put(
-                "post", "-", dict(kind=body.action, title=key, body=body.text, at=time.time())
+                "post",
+                "-",
+                dict(kind=body.action, title=key, body=body.text, at=time.time()),
             )
             if body.action == "announcement":
                 for _, _, user in t.items("user"):
@@ -204,9 +218,12 @@ def guard(request):
             raise HTTPException(403, "Missing dashboard header.")
         origin = request.headers.get("origin")
         expected = os.getenv("PUBLIC_ORIGIN")
-        if origin and (
-            (expected and origin != expected)
-            or (not expected and urlsplit(origin).netloc != request.headers.get("host"))
+        if not expected and environment() == "development":
+            expected = f"{request.url.scheme}://{request.headers.get('host', '')}"
+        if (
+            not expected
+            or (origin is not None and not origin_allowed(origin, expected))
+            or request.headers.get("sec-fetch-site") == "cross-site"
         ):
             raise HTTPException(403, "Cross-site request blocked.")
     if write or request.query_params:
@@ -223,7 +240,9 @@ def guard(request):
                 "disable",
             )
             t.limit(
-                host + ("auth" if auth else "writes" if write else "search"), 12 if auth else 90, 60
+                host + ("auth" if auth else "writes" if write else "search"),
+                12 if auth else 90,
+                60,
             )
             if path in ("/api/refresh", "/api/settings/dcf") and (
                 environment() != "development" or os.getenv("ADMIN_REFRESH") == "1"
@@ -235,18 +254,6 @@ async def middleware(request, call_next):
     trace = uid()
     start = time.monotonic()
     try:
-        try:
-            length = int(request.headers.get("content-length", "0"))
-        except ValueError:
-            raise HTTPException(400, "Invalid length") from None
-        if length > 262144:
-            raise HTTPException(413, "Request too large")
-        if (
-            request.method in ("PUT", "POST", "PATCH")
-            and not length
-            and request.headers.get("transfer-encoding")
-        ):
-            raise HTTPException(411, "Content-Length required.")
         await run_in_threadpool(guard, request)
         response = await call_next(request)
     except HTTPException as e:

@@ -124,7 +124,9 @@ def enabled(t, name, user=None):
 
 
 def features(t, user):
-    return {k: enabled(t, k, user) for k in ("ai", "billing", "ads", "events", "prediction")}
+    return {
+        k: enabled(t, k, user) for k in ("ai", "billing", "ads", "events", "prediction")
+    }
 
 
 def save(t, user):
@@ -160,7 +162,13 @@ def mail(t, user, subject, message, category="account"):
     t.put(
         "mail",
         user["id"],
-        dict(subject=subject, body=message, category=category, attempts=0, next=int(time.time())),
+        dict(
+            subject=subject,
+            body=message,
+            category=category,
+            attempts=0,
+            next=int(time.time()),
+        ),
         ttl=DAY,
     )
 
@@ -285,6 +293,9 @@ def verify(body: Code, request: Request):
 @router.post("/login")
 def login(body: Login, request: Request, response: Response):
     v = vault(request)
+    # Separate committed transaction: invalid passwords must not roll back the limit.
+    with v.tx() as t:
+        t.limit("login:" + v.lookup(body.email.lower()), 30, 3600)
     with v.tx() as t:
         owner = t.get("email", v.lookup(body.email.lower()))
         user = t.get("user", owner) if owner else None
@@ -306,7 +317,9 @@ def logout(request: Request, response: Response, all_sessions: bool = False):
     with vault(request).tx() as t:
         user = current(t, request, False)
         if user:
-            t.delete(user["id"], "session", None if all_sessions else session_id(request))
+            t.delete(
+                user["id"], "session", None if all_sessions else session_id(request)
+            )
     response.delete_cookie("research_session", path="/")
     return {"ok": True}
 
@@ -366,7 +379,10 @@ def mfa(action: Literal["begin", "enable", "disable"], body: Confirm, request: R
             check_mfa(user, body.otp)
             recovery = uid()
             user["recovery"] = digest(recovery)
-            result = {"message": "Store your single-use recovery code safely.", "secret": recovery}
+            result = {
+                "message": "Store your single-use recovery code safely.",
+                "secret": recovery,
+            }
         t.delete(owner, "pending_mfa")
         for _, k, _ in t.items("session", owner):
             if k != session_id(request):
@@ -420,7 +436,9 @@ def delete(body: Confirm, request: Request, response: Response):
         check_password(u, body.password)
         check_mfa(u, body.otp)
         if u["tier"] != "free":
-            raise HTTPException(409, "End the paid subscription before deleting the account.")
+            raise HTTPException(
+                409, "End the paid subscription before deleting the account."
+            )
         t.delete(u["id"])
         t.audit("-", "deletion")
     response.delete_cookie("research_session")
