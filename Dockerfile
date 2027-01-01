@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.lock .
 RUN if [ -f /etc/alpine-release ]; then \
-        apk add --no-cache libstdc++ tzdata && adduser -D -u 1000 researcher; \
+        apk upgrade --no-cache && apk add --no-cache libstdc++ tzdata && adduser -D -u 1000 researcher; \
     else \
         useradd --uid 1000 --create-home researcher; \
     fi \
