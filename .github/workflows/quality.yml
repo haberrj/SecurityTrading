@@ -55,16 +55,5 @@ jobs:
           name: responsive-fixtures
           path: .artifacts/*.png
           retention-days: 7
-      - name: Docker smoke
-        run: |
-          docker compose config --quiet
-          docker compose build
-          docker compose up --no-build -d --wait --wait-timeout 120
-          curl -fsS http://127.0.0.1:8000/api/v1/me
-          docker compose exec -T dashboard python -m research.manage check
-          curl -fsS http://127.0.0.1:8000/api/status
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Research: refresh' http://127.0.0.1:8000/api/refresh)" = 410
-          docker compose exec -T dashboard python -c "from research.database import open_archive; assert hasattr(open_archive(), 'pool')"
-          docker compose stop dashboard
-          docker compose exec -T calculation-worker python -c "from research.tasks import runtime; assert runtime().shared"
-          docker compose down
+      - name: Docker Compose upgrade, service interruption and recovery
+        run: sh tests/compose_smoke.sh

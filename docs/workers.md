@@ -100,7 +100,7 @@ Use the [release checks](release.md) and [backup and recovery procedure](operati
 
 ## Reproducible verification
 
-Run the offline unit, browser and load checks in the README. Run `sh tests/ci_pipeline.sh` with Docker for disposable PostgreSQL and Redis. Alternatively set `TEST_DATABASE_URL` to a disposable cluster with database and role creation privileges, `TEST_BROKER_URL` to an isolated Redis database and `TEST_ROLE_PASSWORD` to the same generated secret for both invocations. Run `python -m unittest -v tests.test_pipeline` and `python -m tests.benchmark`. Never point tests at a deployed cluster.
+Run the offline unit, browser and load checks in the README. Run `sh tests/ci_pipeline.sh` with Docker for disposable PostgreSQL and Redis. Run `sh tests/compose_smoke.sh` with an unused port 8000 for an isolated legacy upgrade and database, broker and dashboard restart test. It uses a random project and removes only its disposable volumes on exit. Alternatively set `TEST_DATABASE_URL` to a disposable cluster with database and role creation privileges, `TEST_BROKER_URL` to an isolated Redis database and `TEST_ROLE_PASSWORD` to the same generated secret for both invocations. Run `python -m unittest -v tests.test_pipeline` and `python -m tests.benchmark`. Never point tests at a deployed cluster.
 
 A local run on Linux x86-64, AMD EPYC 9V74, Python 3.12, PostgreSQL 19 and Redis 6.2 used four concurrent in-process API clients with one warmup and 20 measured reads per endpoint. No HTTP errors occurred. The worker Compose memory cap defaults to 1 GiB per service. This run used native processes without that cap.
 
